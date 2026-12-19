@@ -1212,15 +1212,25 @@ const VirtualLabPage = () => {
     const fetchData = async () => {
       try {
         const [expRes, eqRes] = await Promise.all([
-          api.get('/experiments'),
+          api.get('/experiments?limit=100'),
           api.get('/equipment?limit=100')
         ]);
         if (expRes.data.success && expRes.data.data.length > 0) {
-          setExperimentsList(expRes.data.data);
-          const found = selectedExpId
-            ? expRes.data.data.find(e => e._id === selectedExpId)
-            : expRes.data.data[0];
-          setCurrentExperiment(found || expRes.data.data[0]);
+          let allExps = expRes.data.data;
+          let found = selectedExpId ? allExps.find(e => e._id === selectedExpId) : allExps[0];
+          if (selectedExpId && !found) {
+            try {
+              const singleRes = await api.get(`/experiments/${selectedExpId}`);
+              if (singleRes.data?.success && singleRes.data.data) {
+                found = singleRes.data.data;
+                allExps = [found, ...allExps];
+              }
+            } catch (_) {
+              // Fallback to first available experiment
+            }
+          }
+          setExperimentsList(allExps);
+          setCurrentExperiment(found || allExps[0]);
         }
         if (eqRes.data.success) setEquipmentList(eqRes.data.data);
       } catch (err) {

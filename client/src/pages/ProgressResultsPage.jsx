@@ -61,7 +61,7 @@ const ProgressResultsPage = () => {
   const fetchData = async () => {
     try {
       setLoading(true);
-      const expRes = await api.get('/experiments?limit=20');
+      const expRes = await api.get('/experiments?limit=100');
       if (expRes.data.success) setExperiments(expRes.data.data);
 
       if (user) {
@@ -112,7 +112,7 @@ const ProgressResultsPage = () => {
   const handleEditReport = (rep) => {
     setReportForm({
       reportId: rep._id,
-      experimentId: rep.experimentId?._id || rep.experimentId,
+      experimentId: rep.experimentId?._id || rep.experimentId || '',
       title: rep.title,
       aim: rep.aim,
       apparatus: rep.apparatus,
@@ -136,7 +136,7 @@ const ProgressResultsPage = () => {
         fetchData();
       }
     } catch (err) {
-      setToastMsg({ type: 'error', text: 'Failed to save report draft' });
+      setToastMsg({ type: 'error', text: err.response?.data?.message || 'Failed to save report draft' });
     }
   };
 
@@ -148,7 +148,7 @@ const ProgressResultsPage = () => {
         fetchData();
       }
     } catch (err) {
-      setToastMsg({ type: 'error', text: 'Failed to submit report' });
+      setToastMsg({ type: 'error', text: err.response?.data?.message || 'Failed to submit report' });
     }
   };
 

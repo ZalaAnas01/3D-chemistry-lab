@@ -36,10 +36,13 @@ const LiveClassroomPage = () => {
   const [announcementInput, setAnnouncementInput] = useState('');
   const [loading, setLoading] = useState(false);
   const [isCompact, setIsCompact] = useState(typeof window !== 'undefined' ? window.innerWidth <= 900 : false);
+  const [socketConnected, setSocketConnected] = useState(false);
+  const [sendingMsg, setSendingMsg] = useState(false);
   const [toastMsg, setToastMsg] = useState({ type: 'info', text: '' });
 
   const socketRef = useRef(null);
   const chatBottomRef = useRef(null);
+  const prevMsgCountRef = useRef(0);
 
   useEffect(() => {
     const onResize = () => setIsCompact(window.innerWidth <= 900);
@@ -56,36 +59,57 @@ const LiveClassroomPage = () => {
       .catch(() => {});
   }, [user]);
 
-  // Initialize socket connection
+  // Initialize socket connection (with automatic REST fallback when serverless / Socket.IO unavailable)
   useEffect(() => {
+    const configuredApi = import.meta.env.VITE_API_URL?.replace(/\/+$/, '').replace(/\/api$/, '');
     const socketUrl =
-      import.meta.env.VITE_API_URL?.replace('/api', '') ||
+      configuredApi ||
       (typeof window !== 'undefined'
         ? window.location.port === '5173'
           ? `http://${window.location.hostname}:5000`
           : window.location.origin
         : 'http://localhost:5000');
-    socketRef.current = io(socketUrl, { autoConnect: true });
+    const socket = io(socketUrl, {
+      autoConnect: true,
+      reconnectionAttempts: 2,
+      timeout: 4000
+    });
+    socketRef.current = socket;
 
-    socketRef.current.on('new_message', (msg) => {
-      setMessages((prev) => [...prev, msg]);
+    socket.on('connect', () => {
+      setSocketConnected(true);
     });
 
-    socketRef.current.on('new_announcement', (ann) => {
+    socket.on('disconnect', () => {
+      setSocketConnected(false);
+    });
+
+    socket.on('connect_error', () => {
+      setSocketConnected(false);
+    });
+
+    socket.on('new_message', (msg) => {
+      setMessages((prev) => {
+        if (msg?._id && prev.some((m) => m._id === msg._id)) return prev;
+        return [...prev, msg];
+      });
+    });
+
+    socket.on('new_announcement', (ann) => {
       setAnnouncements((prev) => [ann, ...prev]);
     });
 
-    socketRef.current.on('message_error', (err) => {
+    socket.on('message_error', (err) => {
       if (err?.message) {
         setToastMsg({ type: 'error', text: err.message });
       }
     });
 
-    socketRef.current.on('user_joined', (data) => {
+    socket.on('user_joined', (data) => {
       setMessages((prev) => [
         ...prev,
         {
-          _id: Date.now().toString(),
+          _id: `sys_${Date.now()}`,
           senderName: 'System Room',
           senderRole: 'admin',
           message: data.message,
@@ -96,14 +120,49 @@ const LiveClassroomPage = () => {
     });
 
     return () => {
-      if (socketRef.current) socketRef.current.disconnect();
+      socket.disconnect();
     };
   }, []);
 
-  // Auto-scroll chat
+  // Auto-scroll chat only when new messages are appended
   useEffect(() => {
-    chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    if (messages.length > prevMsgCountRef.current) {
+      chatBottomRef.current?.scrollIntoView({ behavior: 'smooth' });
+    }
+    prevMsgCountRef.current = messages.length;
   }, [messages]);
+
+  // Poll REST classroom state when Socket.IO is unavailable (e.g., Vercel serverless deployments)
+  useEffect(() => {
+    if (!activeSession?.sessionCode || socketConnected) return;
+    const code = activeSession.sessionCode;
+
+    const syncClassroom = async () => {
+      try {
+        const [msgRes, sessRes] = await Promise.all([
+          api.get(`/classroom/${code}/messages`),
+          api.get(`/classroom/${code}`)
+        ]);
+        if (msgRes.data?.success && Array.isArray(msgRes.data.data)) {
+          setMessages((prev) => {
+            const systemMsgs = prev.filter((m) => m.type === 'system');
+            const serverMsgs = msgRes.data.data;
+            if (systemMsgs.length === 0) return serverMsgs;
+            return [...serverMsgs, ...systemMsgs.filter((sm) => !serverMsgs.some((m) => m._id === sm._id))];
+          });
+        }
+        if (sessRes.data?.success && sessRes.data.data) {
+          setActiveSession(sessRes.data.data);
+          setAnnouncements([...(sessRes.data.data.announcements || [])].reverse());
+        }
+      } catch (_) {
+        // Silent background sync retry on next interval
+      }
+    };
+
+    const interval = setInterval(syncClassroom, 4000);
+    return () => clearInterval(interval);
+  }, [activeSession?.sessionCode, socketConnected]);
 
   // If code in query, auto load session
   // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -127,13 +186,13 @@ const LiveClassroomPage = () => {
       const res = await api.get(`/classroom/${code}`);
       if (res.data.success) {
         setActiveSession(res.data.data);
-        setAnnouncements(res.data.data.announcements || []);
+        setAnnouncements([...(res.data.data.announcements || [])].reverse());
 
         // Join via API
         await api.post(`/classroom/${code}/join`);
 
-        // Join socket room
-        if (socketRef.current) {
+        // Join socket room if Socket.IO is active
+        if (socketRef.current?.connected) {
           socketRef.current.emit('join_classroom', {
             sessionCode: code,
             user: { id: uid, name: user?.name, role: user?.role }
@@ -155,46 +214,70 @@ const LiveClassroomPage = () => {
     }
   };
 
-  const handleSendMessage = (e) => {
+  const handleSendMessage = async (e) => {
     e.preventDefault();
-    if (!chatInput.trim() || !activeSession) return;
+    const cleanText = chatInput.trim();
+    if (!cleanText || !activeSession || sendingMsg) return;
 
     const msgPayload = {
       sessionCode: activeSession.sessionCode,
       senderId: uid,
       senderName: user?.name,
       senderRole: user?.role,
-      message: chatInput.trim(),
+      message: cleanText,
       type: 'chat'
     };
 
-    if (socketRef.current) {
+    if (socketRef.current?.connected) {
       socketRef.current.emit('send_message', msgPayload);
+      setChatInput('');
+      return;
     }
 
-    setChatInput('');
+    // REST fallback for serverless environments (e.g. Vercel)
+    try {
+      setSendingMsg(true);
+      const res = await api.post(`/classroom/${activeSession.sessionCode}/messages`, {
+        text: cleanText,
+        type: 'chat'
+      });
+      if (res.data?.success && res.data.data) {
+        setMessages((prev) => {
+          if (prev.some((m) => m._id === res.data.data._id)) return prev;
+          return [...prev, res.data.data];
+        });
+        setChatInput('');
+      }
+    } catch (err) {
+      setToastMsg({ type: 'error', text: err.response?.data?.message || 'Failed to send classroom message.' });
+    } finally {
+      setSendingMsg(false);
+    }
   };
 
   const handlePostAnnouncement = async (e) => {
     e.preventDefault();
-    if (!announcementInput.trim() || !activeSession) return;
+    const cleanText = announcementInput.trim();
+    if (!cleanText || !activeSession) return;
 
     try {
-      await api.post(`/classroom/${activeSession.sessionCode}/announcements`, {
-        text: announcementInput
+      const res = await api.post(`/classroom/${activeSession.sessionCode}/announcements`, {
+        text: cleanText
       });
 
-      if (socketRef.current) {
+      if (socketRef.current?.connected) {
         socketRef.current.emit('send_announcement', {
           sessionCode: activeSession.sessionCode,
-          announcement: announcementInput
+          announcement: cleanText
         });
+      } else if (res.data?.success) {
+        setAnnouncements([...(res.data.data || [])].reverse());
       }
 
       setAnnouncementInput('');
       setToastMsg({ type: 'success', text: 'Instructor announcement broadcasted!' });
     } catch (err) {
-      setToastMsg({ type: 'error', text: 'Failed to post announcement' });
+      setToastMsg({ type: 'error', text: err.response?.data?.message || 'Failed to post announcement' });
     }
   };
 
@@ -527,7 +610,7 @@ const LiveClassroomPage = () => {
                   value={chatInput}
                   onChange={(e) => setChatInput(e.target.value)}
                 />
-                <button type="submit" className="btn btn-primary" style={{ padding: '0.55rem 0.9rem' }}>
+                <button type="submit" className="btn btn-primary" style={{ padding: '0.55rem 0.9rem' }} disabled={sendingMsg}>
                   <Send size={16} />
                 </button>
               </form>

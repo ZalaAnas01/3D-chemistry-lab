@@ -45,7 +45,9 @@ const AdminDashboard = () => {
       setLoading(true);
       const [statsRes, usersRes, logsRes] = await Promise.all([
         api.get('/admin/stats'),
-        api.get(`/admin/users?role=${roleFilter}&search=${searchQuery}`),
+        api.get('/admin/users', {
+          params: { role: roleFilter, search: searchQuery, limit: 100 }
+        }),
         api.get('/admin/audit-logs')
       ]);
 

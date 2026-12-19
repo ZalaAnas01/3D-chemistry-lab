@@ -1,5 +1,6 @@
 const Experiment = require('../models/Experiment');
 const AuditLog = require('../models/AuditLog');
+const escapeRegex = require('../utils/escapeRegex');
 
 // @desc    Get all published experiments with filtering and search
 // @route   GET /api/experiments
@@ -19,11 +20,12 @@ exports.getExperiments = async (req, res, next) => {
     }
 
     // Search keyword in title, theory, objective
-    if (search) {
+    if (search && search.trim()) {
+      const safeSearch = escapeRegex(search.trim());
       query.$or = [
-        { title: { $regex: search, $options: 'i' } },
-        { objective: { $regex: search, $options: 'i' } },
-        { 'requiredChemicals.name': { $regex: search, $options: 'i' } }
+        { title: { $regex: safeSearch, $options: 'i' } },
+        { objective: { $regex: safeSearch, $options: 'i' } },
+        { 'requiredChemicals.name': { $regex: safeSearch, $options: 'i' } }
       ];
     }
 

@@ -1,4 +1,5 @@
 const LearningResource = require('../models/LearningResource');
+const escapeRegex = require('../utils/escapeRegex');
 
 // Helper to extract YouTube ID
 const extractYouTubeId = (url) => {
@@ -27,11 +28,12 @@ exports.getResources = async (req, res, next) => {
     if (category && category !== 'All') {
       query.category = category;
     }
-    if (search) {
+    if (search && search.trim()) {
+      const safeSearch = escapeRegex(search.trim());
       const searchConditions = [
-        { title: { $regex: search, $options: 'i' } },
-        { description: { $regex: search, $options: 'i' } },
-        { relatedExperiment: { $regex: search, $options: 'i' } }
+        { title: { $regex: safeSearch, $options: 'i' } },
+        { description: { $regex: safeSearch, $options: 'i' } },
+        { relatedExperiment: { $regex: safeSearch, $options: 'i' } }
       ];
       // If $or already set (e.g. by youtube filter), combine with $and
       if (query.$or) {

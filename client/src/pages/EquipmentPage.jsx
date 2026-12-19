@@ -106,6 +106,16 @@ const EquipmentPage = () => {
       if (res.data.success) {
         setToastMsg({ type: 'success', text: `Added ${res.data.data.name} to equipment library!` });
         setCreateModal(false);
+        setNewItem({
+          name: '',
+          category: 'Glassware',
+          purpose: '',
+          howUsed: '',
+          precautions: '',
+          capacityOrSize: '250 mL',
+          material: 'Borosilicate Glass 3.3',
+          availableQuantity: 20
+        });
         fetchEquipment();
       }
     } catch (err) {
@@ -352,6 +362,32 @@ const EquipmentPage = () => {
             </div>
           </div>
 
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+            <div className="form-group" style={{ marginBottom: 0 }}>
+              <label className="form-label" htmlFor="eq-mat">Material</label>
+              <input
+                id="eq-mat"
+                type="text"
+                className="form-input"
+                placeholder="e.g. Borosilicate Glass 3.3"
+                value={newItem.material}
+                onChange={(e) => setNewItem({ ...newItem, material: e.target.value })}
+              />
+            </div>
+
+            <div className="form-group" style={{ marginBottom: 0 }}>
+              <label className="form-label" htmlFor="eq-size">Capacity / Size</label>
+              <input
+                id="eq-size"
+                type="text"
+                className="form-input"
+                placeholder="e.g. 250 mL"
+                value={newItem.capacityOrSize}
+                onChange={(e) => setNewItem({ ...newItem, capacityOrSize: e.target.value })}
+              />
+            </div>
+          </div>
+
           <div className="form-group" style={{ marginBottom: 0 }}>
             <label className="form-label" htmlFor="eq-purp">Purpose</label>
             <textarea
@@ -361,6 +397,19 @@ const EquipmentPage = () => {
               placeholder="Describe its role in chemistry practicals..."
               value={newItem.purpose}
               onChange={(e) => setNewItem({ ...newItem, purpose: e.target.value })}
+              required
+            />
+          </div>
+
+          <div className="form-group" style={{ marginBottom: 0 }}>
+            <label className="form-label" htmlFor="eq-how">Standard Operating Technique</label>
+            <textarea
+              id="eq-how"
+              rows="2"
+              className="form-textarea"
+              placeholder="Explain how students properly operate this apparatus..."
+              value={newItem.howUsed}
+              onChange={(e) => setNewItem({ ...newItem, howUsed: e.target.value })}
               required
             />
           </div>

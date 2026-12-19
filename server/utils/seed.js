@@ -2,7 +2,9 @@ const mongoose = require('mongoose');
 const dotenv = require('dotenv');
 const path = require('path');
 
-dotenv.config({ path: path.join(__dirname, '..', '.env') });
+if (!process.env.VERCEL) {
+  dotenv.config({ path: path.join(__dirname, '..', '.env') });
+}
 
 const User = require('../models/User');
 const Experiment = require('../models/Experiment');
@@ -15,24 +17,28 @@ const ClassroomSession = require('../models/ClassroomSession');
 const LearningResource = require('../models/LearningResource');
 const AuditLog = require('../models/AuditLog');
 
-const seedDatabase = async () => {
+const seedDatabase = async ({ reset = true } = {}) => {
   try {
-    const mongoUri = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/chemistry_lab_db';
-    await mongoose.connect(mongoUri);
-    console.log('[Seed] Connected to database:', mongoUri);
+    if (mongoose.connection.readyState === 0) {
+      const mongoUri = process.env.MONGODB_URI || process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/chemistry_lab_db';
+      await mongoose.connect(mongoUri);
+      console.log('[Seed] Connected to database:', mongoUri);
+    }
 
-    // Clear existing data
-    await User.deleteMany();
-    await Experiment.deleteMany();
-    await Chemical.deleteMany();
-    await Equipment.deleteMany();
-    await Quiz.deleteMany();
-    await QuizAttempt.deleteMany();
-    await PracticalReport.deleteMany();
-    await ClassroomSession.deleteMany();
-    await LearningResource.deleteMany();
-    await AuditLog.deleteMany();
-    console.log('[Seed] Cleared existing records.');
+    if (reset) {
+      // Clear existing data
+      await User.deleteMany();
+      await Experiment.deleteMany();
+      await Chemical.deleteMany();
+      await Equipment.deleteMany();
+      await Quiz.deleteMany();
+      await QuizAttempt.deleteMany();
+      await PracticalReport.deleteMany();
+      await ClassroomSession.deleteMany();
+      await LearningResource.deleteMany();
+      await AuditLog.deleteMany();
+      console.log('[Seed] Cleared existing records.');
+    }
 
     // 1. Create Default Users (Student, Teacher, Admin)
     const adminUser = await User.create({
@@ -2231,11 +2237,38 @@ const seedDatabase = async () => {
     }
 
     console.log('[Seed] Database seeding completed successfully!');
-    process.exit(0);
   } catch (err) {
     console.error('[Seed Error]', err);
-    process.exit(1);
+    throw err;
   }
 };
 
-seedDatabase();
+const ensureSeeded = async () => {
+  if (globalThis.__chemSeedCompleted) return;
+  if (!globalThis.__chemSeedPromise) {
+    globalThis.__chemSeedPromise = (async () => {
+      const [userCount, expCount, chemCount] = await Promise.all([
+        User.estimatedDocumentCount(),
+        Experiment.estimatedDocumentCount(),
+        Chemical.estimatedDocumentCount()
+      ]);
+      if (userCount === 0 && expCount === 0 && chemCount === 0) {
+        console.log('[Seed] Empty database detected. Seeding initial 3DChem dataset...');
+        await seedDatabase({ reset: false });
+      }
+      globalThis.__chemSeedCompleted = true;
+    })().catch((err) => {
+      globalThis.__chemSeedPromise = null;
+      throw err;
+    });
+  }
+  return globalThis.__chemSeedPromise;
+};
+
+if (require.main === module) {
+  seedDatabase({ reset: true })
+    .then(() => process.exit(0))
+    .catch(() => process.exit(1));
+}
+
+module.exports = { seedDatabase, ensureSeeded };

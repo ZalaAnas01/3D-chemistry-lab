@@ -30,6 +30,7 @@ const ExperimentsPage = () => {
     'Physical Chemistry',
     'Analytical Chemistry',
     'Inorganic Chemistry',
+    'Organic Chemistry',
     'Separation & Purification',
     'Chemical Kinetics'
   ];
@@ -41,7 +42,8 @@ const ExperimentsPage = () => {
         params: {
           category: selectedCategory,
           difficulty: selectedDifficulty,
-          search
+          search,
+          limit: 100
         }
       });
       if (res.data.success) {
@@ -67,18 +69,19 @@ const ExperimentsPage = () => {
     e.preventDefault();
     e.stopPropagation();
     if (!isAuthenticated) return;
+    const currentUserId = user?._id || user?.id;
     try {
       const res = await api.post(`/experiments/${expId}/bookmark`);
       if (res.data.success) {
         setExperiments(prev =>
           prev.map(item => {
             if (item._id === expId) {
-              const hasBookmark = item.bookmarks?.includes(user?.id);
+              const hasBookmark = item.bookmarks?.includes(currentUserId);
               return {
                 ...item,
                 bookmarks: hasBookmark
-                  ? item.bookmarks.filter(id => id !== user?.id)
-                  : [...(item.bookmarks || []), user?.id]
+                  ? item.bookmarks.filter(id => id !== currentUserId)
+                  : [...(item.bookmarks || []), currentUserId]
               };
             }
             return item;
@@ -192,7 +195,8 @@ const ExperimentsPage = () => {
         ) : (
           <div className="grid-auto-fit-experiments">
             {experiments.map((exp) => {
-              const isBookmarked = exp.bookmarks?.includes(user?.id);
+              const currentUserId = user?._id || user?.id;
+              const isBookmarked = Boolean(currentUserId && exp.bookmarks?.includes(currentUserId));
               return (
                 <div
                   key={exp._id}

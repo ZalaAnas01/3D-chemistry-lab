@@ -122,7 +122,13 @@ exports.getSessionMessages = async (req, res, next) => {
 // @route   POST /api/classroom/:code/messages
 exports.postMessage = async (req, res, next) => {
   try {
-    const { text, type } = req.body;
+    const rawText = req.body.text !== undefined ? req.body.text : req.body.message;
+    const cleanText = typeof rawText === 'string' ? rawText.trim() : '';
+    const { type } = req.body;
+    if (!cleanText) {
+      return res.status(400).json({ success: false, message: 'Message text cannot be empty' });
+    }
+
     const session = await ClassroomSession.findOne({ sessionCode: req.params.code.toUpperCase() });
     if (!session) {
       return res.status(404).json({ success: false, message: 'Session not found' });
@@ -133,7 +139,7 @@ exports.postMessage = async (req, res, next) => {
       senderId: req.user.id,
       senderName: req.user.name,
       senderRole: req.user.role,
-      message: text,
+      message: cleanText,
       type: type || 'chat'
     });
 
@@ -147,13 +153,17 @@ exports.postMessage = async (req, res, next) => {
 // @route   POST /api/classroom/:code/announcements
 exports.postAnnouncement = async (req, res, next) => {
   try {
-    const { text } = req.body;
+    const cleanText = typeof req.body.text === 'string' ? req.body.text.trim() : '';
+    if (!cleanText) {
+      return res.status(400).json({ success: false, message: 'Announcement text cannot be empty' });
+    }
+
     const session = await ClassroomSession.findOne({ sessionCode: req.params.code.toUpperCase() });
     if (!session) {
       return res.status(404).json({ success: false, message: 'Session not found' });
     }
 
-    session.announcements.push({ text, timestamp: new Date() });
+    session.announcements.push({ text: cleanText, timestamp: new Date() });
     await session.save();
 
     res.status(200).json({ success: true, data: session.announcements });
@@ -167,6 +177,10 @@ exports.postAnnouncement = async (req, res, next) => {
 exports.updateSessionStatus = async (req, res, next) => {
   try {
     const { status } = req.body;
+    if (!['scheduled', 'live', 'completed'].includes(status)) {
+      return res.status(400).json({ success: false, message: 'Invalid status. Must be scheduled, live, or completed.' });
+    }
+
     const session = await ClassroomSession.findOne({ sessionCode: req.params.code.toUpperCase() });
     if (!session) {
       return res.status(404).json({ success: false, message: 'Session not found' });

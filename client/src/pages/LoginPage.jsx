@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Link, useNavigate, useLocation } from 'react-router-dom';
+import React, { useState, useEffect } from 'react';
+import { Link, useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import {
   FlaskConical,
   Mail,
@@ -22,6 +22,7 @@ const LoginPage = () => {
   const { login, getDashboardRoute } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
+  const [searchParams] = useSearchParams();
 
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -38,6 +39,12 @@ const LoginPage = () => {
   const [resetTokenReceived, setResetTokenReceived] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [resetSuccess, setResetSuccess] = useState(false);
+
+  useEffect(() => {
+    if (searchParams.get('expired') === 'true') {
+      setErrorMsg('Your previous session expired. Please sign in again.');
+    }
+  }, [searchParams]);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -321,7 +328,13 @@ const LoginPage = () => {
       {/* Forgot Password Modal Flow */}
       <Modal
         isOpen={forgotModalOpen}
-        onClose={() => setForgotModalOpen(false)}
+        onClose={() => {
+          setForgotModalOpen(false);
+          setForgotNotice('');
+          setResetTokenReceived('');
+          setNewPassword('');
+          setResetSuccess(false);
+        }}
         title="Reset Account Password"
       >
         <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>

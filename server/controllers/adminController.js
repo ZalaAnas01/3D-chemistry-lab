@@ -6,6 +6,7 @@ const Quiz = require('../models/Quiz');
 const QuizAttempt = require('../models/QuizAttempt');
 const PracticalReport = require('../models/PracticalReport');
 const AuditLog = require('../models/AuditLog');
+const escapeRegex = require('../utils/escapeRegex');
 
 // @desc    Get aggregate analytics & statistics
 // @route   GET /api/admin/stats
@@ -71,11 +72,12 @@ exports.getUsers = async (req, res, next) => {
       query.role = role;
     }
 
-    if (search) {
+    if (search && search.trim()) {
+      const safeSearch = escapeRegex(search.trim());
       query.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { email: { $regex: search, $options: 'i' } },
-        { department: { $regex: search, $options: 'i' } }
+        { name: { $regex: safeSearch, $options: 'i' } },
+        { email: { $regex: safeSearch, $options: 'i' } },
+        { department: { $regex: safeSearch, $options: 'i' } }
       ];
     }
 
@@ -117,8 +119,8 @@ exports.createUser = async (req, res, next) => {
     }
 
     const user = await User.create({
-      name,
-      email,
+      name: name.trim(),
+      email: cleanEmail,
       password: password || 'Default@123',
       role: role || 'student',
       department: department || 'Chemistry & Chemical Sciences',
@@ -200,7 +202,7 @@ exports.updateUserRole = async (req, res, next) => {
       userId: req.user.id,
       userEmail: req.user.email,
       action: 'UPDATE_USER_ROLE',
-      resource: 'USER',
+      entityType: 'USER',
       details: `Updated role for ${user.email} from ${prevRole} to ${role}`
     });
 

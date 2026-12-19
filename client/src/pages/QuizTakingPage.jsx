@@ -65,7 +65,12 @@ const QuizTakingPage = () => {
   };
 
   const handleSubmitQuiz = useCallback(async (currentAnswers, currentQuiz, currentTimeRemaining) => {
-    const resolvedAnswers = currentAnswers !== undefined ? currentAnswers : answersRef.current;
+    const hasExplicitAnswers =
+      currentAnswers &&
+      typeof currentAnswers === 'object' &&
+      !currentAnswers.nativeEvent &&
+      typeof currentAnswers.preventDefault !== 'function';
+    const resolvedAnswers = hasExplicitAnswers ? currentAnswers : answersRef.current;
     const resolvedQuiz = currentQuiz !== undefined ? currentQuiz : quizRef.current;
     const resolvedTime = currentTimeRemaining !== undefined ? currentTimeRemaining : timeRef.current;
 
@@ -361,7 +366,8 @@ const QuizTakingPage = () => {
         {!isSubmitted && (
           <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: '1rem' }}>
             <button
-              onClick={handleSubmitQuiz}
+              type="button"
+              onClick={() => handleSubmitQuiz()}
               className="btn btn-primary btn-lg"
               disabled={submitting}
             >

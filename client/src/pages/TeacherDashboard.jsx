@@ -63,10 +63,10 @@ const TeacherDashboard = () => {
     try {
       setLoading(true);
       const results = await Promise.allSettled([
-        api.get('/experiments?limit=50'),
+        api.get('/experiments?limit=100'),
         api.get('/reports/review/all'),
         api.get('/classroom'),
-        api.get('/admin/users?role=student')
+        api.get('/admin/users?role=student&limit=100')
       ]);
 
       if (results[0].status === 'fulfilled' && results[0].value.data?.success) {
@@ -96,7 +96,11 @@ const TeacherDashboard = () => {
     e.preventDefault();
     try {
       const apparatusArr = newExp.requiredApparatus.split(',').map(s => s.trim()).filter(Boolean);
-      const chemArr = newExp.requiredChemicals.split(',').map(s => ({ name: s.trim(), amount: 'Standard', formula: s.trim() })).filter(Boolean);
+      const chemArr = newExp.requiredChemicals
+        .split(',')
+        .map(s => s.trim())
+        .filter(Boolean)
+        .map(name => ({ name, amount: 'Standard', formula: name }));
 
       const payload = {
         ...newExp,
@@ -113,6 +117,18 @@ const TeacherDashboard = () => {
       if (res.data.success) {
         setToastMsg({ type: 'success', text: 'New practical experiment published successfully!' });
         setNewExpModal(false);
+        setNewExp({
+          title: '',
+          category: 'Acid-Base Chemistry',
+          objective: '',
+          theory: '',
+          expectedObservations: '',
+          resultAndConclusion: '',
+          difficulty: 'Beginner',
+          durationMinutes: 30,
+          requiredApparatus: 'Beaker, Burette, Conical Flask, Dropper',
+          requiredChemicals: '0.1M HCl, 0.1M NaOH, Phenolphthalein'
+        });
         fetchData();
       }
     } catch (err) {
@@ -154,7 +170,7 @@ const TeacherDashboard = () => {
         fetchData();
       }
     } catch (err) {
-      setToastMsg({ type: 'error', text: 'Failed to grade report' });
+      setToastMsg({ type: 'error', text: err.response?.data?.message || 'Failed to grade report' });
     }
   };
 
@@ -419,6 +435,7 @@ const TeacherDashboard = () => {
                 <option value="Physical Chemistry">Physical Chemistry</option>
                 <option value="Analytical Chemistry">Analytical Chemistry</option>
                 <option value="Inorganic Chemistry">Inorganic Chemistry</option>
+                <option value="Organic Chemistry">Organic Chemistry</option>
                 <option value="Separation & Purification">Separation & Purification</option>
                 <option value="Chemical Kinetics">Chemical Kinetics</option>
               </select>
@@ -463,6 +480,34 @@ const TeacherDashboard = () => {
               onChange={(e) => setNewExp({ ...newExp, theory: e.target.value })}
               required
             />
+          </div>
+
+          <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>
+            <div className="form-group" style={{ marginBottom: 0 }}>
+              <label className="form-label" htmlFor="exp-obs">Expected Observations</label>
+              <textarea
+                id="exp-obs"
+                rows="2"
+                className="form-textarea"
+                placeholder="e.g. Colorless solution turns permanent pale pink at endpoint..."
+                value={newExp.expectedObservations}
+                onChange={(e) => setNewExp({ ...newExp, expectedObservations: e.target.value })}
+                required
+              />
+            </div>
+
+            <div className="form-group" style={{ marginBottom: 0 }}>
+              <label className="form-label" htmlFor="exp-conc">Result & Scientific Conclusion</label>
+              <textarea
+                id="exp-conc"
+                rows="2"
+                className="form-textarea"
+                placeholder="e.g. Equivalence point determined accurately via stoichiometry..."
+                value={newExp.resultAndConclusion}
+                onChange={(e) => setNewExp({ ...newExp, resultAndConclusion: e.target.value })}
+                required
+              />
+            </div>
           </div>
 
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.75rem' }}>

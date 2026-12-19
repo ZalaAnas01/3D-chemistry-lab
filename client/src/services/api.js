@@ -1,7 +1,11 @@
 import axios from 'axios';
 
 const getBaseUrl = () => {
-  if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL;
+  const configured = import.meta.env.VITE_API_URL?.trim();
+  if (configured) {
+    const clean = configured.replace(/\/+$/, '');
+    return clean.endsWith('/api') ? clean : `${clean}/api`;
+  }
   if (typeof window !== 'undefined') {
     if (window.location.port === '5173') {
       return `http://${window.location.hostname}:5000/api`;

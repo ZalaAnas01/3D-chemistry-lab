@@ -40,6 +40,7 @@ const parseYouTube = (url) => {
 const LearningResourcesPage = () => {
   const { user, isTeacher, isAdmin } = useAuth();
   const [resources, setResources] = useState([]);
+  const [totalYoutubeCount, setTotalYoutubeCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [selectedType, setSelectedType] = useState('All');
   const [search, setSearch] = useState('');
@@ -81,6 +82,10 @@ const LearningResourcesPage = () => {
       });
       if (res.data.success) {
         setResources(res.data.data);
+        if (selectedType === 'All' && !search.trim()) {
+          const ytCount = res.data.data.filter(r => parseYouTube(r.fileUrl) || r.tags?.includes('youtube')).length;
+          setTotalYoutubeCount(ytCount);
+        }
       }
     } catch (err) {
       console.error('Error fetching learning resources', err);
@@ -151,11 +156,11 @@ const LearningResourcesPage = () => {
         fetchResources();
       }
     } catch (err) {
-      setToastMsg({ type: 'error', text: 'Failed to create resource' });
+      setToastMsg({ type: 'error', text: err.response?.data?.message || 'Failed to create resource' });
     }
   };
 
-  const youtubeVideosCount = resources.filter(r => parseYouTube(r.fileUrl) || r.tags?.includes('youtube')).length;
+  const youtubeVideosCount = totalYoutubeCount || resources.filter(r => parseYouTube(r.fileUrl) || r.tags?.includes('youtube')).length;
 
   return (
     <div style={{ padding: 'clamp(1rem, 2vw, 2rem) 0', display: 'flex', flexDirection: 'column', gap: '1.5rem', width: '100%', boxSizing: 'border-box' }}>
@@ -521,13 +526,29 @@ const LearningResourcesPage = () => {
         {selectedMedia && (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
             {selectedMedia.resourceType === 'video' ? (
-              <div style={{ position: 'relative', paddingBottom: '56.25%', height: 0, overflow: 'hidden', borderRadius: 'var(--radius-lg)', background: '#000000' }}>
+              /\.(mp4|webm)(\?.*)?$/i.test(selectedMedia.fileUrl || '') ? (
+                <video
+                  src={selectedMedia.fileUrl}
+                  controls
+                  style={{ width: '100%', maxHeight: '420px', borderRadius: 'var(--radius-lg)', background: '#000000' }}
+                />
+              ) : (
+                <div style={{ position: 'relative', paddingBottom: '56.25%', height: 0, overflow: 'hidden', borderRadius: 'var(--radius-lg)', background: '#000000' }}>
+                  <iframe
+                    src={selectedMedia.fileUrl}
+                    title={selectedMedia.title}
+                    style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', border: 'none' }}
+                    allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+                    allowFullScreen
+                  />
+                </div>
+              )
+            ) : /\.pdf(\?.*)?$/i.test(selectedMedia.fileUrl || '') ? (
+              <div style={{ height: '420px', borderRadius: 'var(--radius-lg)', overflow: 'hidden', border: '1px solid var(--border-color)' }}>
                 <iframe
                   src={selectedMedia.fileUrl}
                   title={selectedMedia.title}
-                  style={{ position: 'absolute', top: 0, left: 0, width: '100%', height: '100%', border: 'none' }}
-                  allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
-                  allowFullScreen
+                  style={{ width: '100%', height: '100%', border: 'none' }}
                 />
               </div>
             ) : (

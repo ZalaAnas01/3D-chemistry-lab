@@ -9,6 +9,7 @@ const app = require('../app');
 const Equipment = require('../models/Equipment');
 const Experiment = require('../models/Experiment');
 const PracticalReport = require('../models/PracticalReport');
+const Message = require('../models/Message');
 
 const runTests = async () => {
   console.log('🧪 Starting 3D Chemistry Lab Automated API Tests...');
@@ -26,6 +27,7 @@ const runTests = async () => {
   let createdReportId = null;
   let createdEquipmentId = null;
   let createdExperimentId = null;
+  let createdMessageId = null;
   let passedCount = 0;
   let totalTests = 0;
 
@@ -301,6 +303,50 @@ const runTests = async () => {
       createdExperimentId = data.data._id;
     });
 
+    // Test 18: Search with regex metacharacters (e.g. Fe(III), [Fe(SCN)]) does not throw 500
+    await test('GET /api/chemicals?search=Fe(III) handles special regex characters safely', async () => {
+      const res = await fetch(`${baseUrl}/chemicals?search=${encodeURIComponent('Fe(III) [Fe(SCN)]')}`);
+      const data = await res.json();
+      if (res.status !== 200 || !data.success) {
+        throw new Error(`Expected 200 for special-character search, got ${res.status}: ${JSON.stringify(data)}`);
+      }
+    });
+
+    // Test 19: Classroom REST fallback message creation works without Socket.IO
+    await test('POST /api/classroom/CHEM01/messages persists classroom message via REST', async () => {
+      const res = await fetch(`${baseUrl}/classroom/CHEM01/messages`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${studentToken}`
+        },
+        body: JSON.stringify({ text: 'Automated REST fallback message check' })
+      });
+      const data = await res.json();
+      if (res.status !== 201 || !data.success || !data.data?._id) {
+        throw new Error(`Expected 201 for REST classroom message, got ${res.status}: ${JSON.stringify(data)}`);
+      }
+      createdMessageId = data.data._id;
+    });
+
+    // Test 20: Unknown /api/* route returns clean JSON 404
+    await test('GET /api/nonexistent-endpoint returns JSON 404', async () => {
+      const res = await fetch(`${baseUrl}/nonexistent-endpoint`);
+      const data = await res.json();
+      if (res.status !== 404 || data.success !== false) {
+        throw new Error(`Expected 404 JSON response, got ${res.status}: ${JSON.stringify(data)}`);
+      }
+    });
+
+    // Test 21: Health endpoint reports database connection state
+    await test('GET /api/health includes connected database metadata', async () => {
+      const res = await fetch(`${baseUrl}/health`);
+      const data = await res.json();
+      if (res.status !== 200 || !data.database?.connected) {
+        throw new Error(`Expected database.connected true in /api/health, got ${JSON.stringify(data)}`);
+      }
+    });
+
     console.log(`\n📊 Test Summary: ${passedCount}/${totalTests} Tests Passed successfully.`);
     if (passedCount !== totalTests) {
       throw new Error(`Only ${passedCount}/${totalTests} API tests passed`);
@@ -310,6 +356,7 @@ const runTests = async () => {
     await PracticalReport.deleteMany({ title: 'Automated Test Titration Report' }).catch(() => {});
     if (createdEquipmentId) await Equipment.deleteOne({ _id: createdEquipmentId }).catch(() => {});
     if (createdExperimentId) await Experiment.deleteOne({ _id: createdExperimentId }).catch(() => {});
+    if (createdMessageId) await Message.deleteOne({ _id: createdMessageId }).catch(() => {});
     server.close();
     await mongoose.connection.close();
   }

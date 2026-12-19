@@ -1,6 +1,7 @@
 const Quiz = require('../models/Quiz');
 const QuizAttempt = require('../models/QuizAttempt');
 const AuditLog = require('../models/AuditLog');
+const escapeRegex = require('../utils/escapeRegex');
 
 // @desc    Get all active quizzes (without answer keys exposed)
 // @route   GET /api/quizzes
@@ -12,11 +13,12 @@ exports.getQuizzes = async (req, res, next) => {
     if (category && category !== 'All') query.category = category;
     if (experimentId) query.experimentId = experimentId;
     if (difficulty && difficulty !== 'All') query.difficulty = difficulty;
-    if (search) {
+    if (search && search.trim()) {
+      const safeSearch = escapeRegex(search.trim());
       query.$or = [
-        { title: { $regex: search, $options: 'i' } },
-        { description: { $regex: search, $options: 'i' } },
-        { category: { $regex: search, $options: 'i' } }
+        { title: { $regex: safeSearch, $options: 'i' } },
+        { description: { $regex: safeSearch, $options: 'i' } },
+        { category: { $regex: safeSearch, $options: 'i' } }
       ];
     }
 

@@ -1,5 +1,6 @@
 const Equipment = require('../models/Equipment');
 const AuditLog = require('../models/AuditLog');
+const escapeRegex = require('../utils/escapeRegex');
 
 // @desc    Get all equipment items
 // @route   GET /api/equipment
@@ -12,11 +13,12 @@ exports.getEquipment = async (req, res, next) => {
       query.category = category;
     }
 
-    if (search) {
+    if (search && search.trim()) {
+      const safeSearch = escapeRegex(search.trim());
       query.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { purpose: { $regex: search, $options: 'i' } },
-        { precautions: { $regex: search, $options: 'i' } }
+        { name: { $regex: safeSearch, $options: 'i' } },
+        { purpose: { $regex: safeSearch, $options: 'i' } },
+        { precautions: { $regex: safeSearch, $options: 'i' } }
       ];
     }
 

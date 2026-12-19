@@ -24,6 +24,7 @@ const StudentDashboard = () => {
   const { user } = useAuth();
   const [loading, setLoading] = useState(true);
   const [experiments, setExperiments] = useState([]);
+  const [totalExperiments, setTotalExperiments] = useState(0);
   const [sessions, setSessions] = useState([]);
   const [myAttempts, setMyAttempts] = useState([]);
   const [myReports, setMyReports] = useState([]);
@@ -41,6 +42,7 @@ const StudentDashboard = () => {
 
         if (results[0].status === 'fulfilled' && results[0].value.data?.success) {
           setExperiments(results[0].value.data.data);
+          setTotalExperiments(results[0].value.data.total || results[0].value.data.data.length);
         }
         if (results[1].status === 'fulfilled' && results[1].value.data?.success) {
           setSessions(results[1].value.data.data);
@@ -140,7 +142,7 @@ const StudentDashboard = () => {
             <FlaskConical size={20} color="var(--cyan-600)" />
           </div>
           <div style={{ fontSize: '1.85rem', fontWeight: 800, color: 'var(--text-main)', marginTop: '0.5rem' }}>
-            {experiments.length}+
+            {totalExperiments || experiments.length}
           </div>
           <div style={{ fontSize: '0.75rem', color: 'var(--primary-600)', fontWeight: 600, marginTop: '0.25rem' }}>
             Ready for virtual execution
@@ -183,7 +185,7 @@ const StudentDashboard = () => {
               Assigned Chemistry Practicals
             </h2>
             <Link to="/experiments" style={{ fontSize: '0.875rem', color: 'var(--primary-600)', fontWeight: 600, textDecoration: 'none' }}>
-              View All ({experiments.length})
+              View All ({totalExperiments || experiments.length})
             </Link>
           </div>
 

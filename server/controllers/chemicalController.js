@@ -1,5 +1,6 @@
 const Chemical = require('../models/Chemical');
 const AuditLog = require('../models/AuditLog');
+const escapeRegex = require('../utils/escapeRegex');
 
 // @desc    Get all chemicals with search, category filter, hazard filter & pagination
 // @route   GET /api/chemicals
@@ -16,12 +17,13 @@ exports.getChemicals = async (req, res, next) => {
       query.hazardSymbols = hazard;
     }
 
-    if (search) {
+    if (search && search.trim()) {
+      const safeSearch = escapeRegex(search.trim());
       query.$or = [
-        { name: { $regex: search, $options: 'i' } },
-        { formula: { $regex: search, $options: 'i' } },
-        { commonName: { $regex: search, $options: 'i' } },
-        { casNumber: { $regex: search, $options: 'i' } }
+        { name: { $regex: safeSearch, $options: 'i' } },
+        { formula: { $regex: safeSearch, $options: 'i' } },
+        { commonName: { $regex: safeSearch, $options: 'i' } },
+        { casNumber: { $regex: safeSearch, $options: 'i' } }
       ];
     }
 

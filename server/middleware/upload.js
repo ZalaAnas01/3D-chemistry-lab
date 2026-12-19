@@ -1,11 +1,28 @@
 const multer = require('multer');
 const path = require('path');
 const fs = require('fs');
+const os = require('os');
 
-const uploadsDir = path.join(__dirname, '..', 'uploads');
-if (!fs.existsSync(uploadsDir)) {
-  fs.mkdirSync(uploadsDir, { recursive: true });
-}
+const resolveUploadsDir = () => {
+  const candidates = process.env.VERCEL
+    ? [path.join(os.tmpdir(), '3dchem-uploads')]
+    : [path.join(__dirname, '..', 'uploads'), path.join(os.tmpdir(), '3dchem-uploads')];
+
+  for (const dir of candidates) {
+    try {
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+      }
+      fs.accessSync(dir, fs.constants.W_OK);
+      return dir;
+    } catch (_) {
+      // Try next writable fallback directory
+    }
+  }
+  return os.tmpdir();
+};
+
+const uploadsDir = resolveUploadsDir();
 
 const storage = multer.diskStorage({
   destination: function (req, file, cb) {
@@ -35,4 +52,5 @@ const upload = multer({
   fileFilter: fileFilter
 });
 
+upload.uploadsDir = uploadsDir;
 module.exports = upload;

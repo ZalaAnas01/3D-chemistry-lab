@@ -70,9 +70,9 @@ const QuizzesPage = () => {
   const filteredQuizzes = quizzes.filter(q => {
     // Difficulty filter
     if (selectedDifficulty === 'Hard') {
-      if (q.difficulty !== 'Hard' && q.difficulty !== 'Advanced') return false;
+      if (q.difficulty !== 'Hard' && q.difficulty !== 'Advanced' && q.difficulty !== 'Olympiad') return false;
     } else if (selectedDifficulty === 'Advanced') {
-      if (q.difficulty !== 'Advanced') return false;
+      if (q.difficulty !== 'Advanced' && q.difficulty !== 'Olympiad') return false;
     } else if (selectedDifficulty !== 'All') {
       if (q.difficulty !== selectedDifficulty) return false;
     }
