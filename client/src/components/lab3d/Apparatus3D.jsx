@@ -3,6 +3,19 @@ import { useFrame } from '@react-three/fiber';
 import { Text } from '@react-three/drei';
 import * as THREE from 'three';
 
+// Normalize Unicode sub/superscripts that troika-three-text's default font lacks (renders ☒)
+const SUB_SUPER_MAP = {
+  '₀': '0', '₁': '1', '₂': '2', '₃': '3', '₄': '4',
+  '₅': '5', '₆': '6', '₇': '7', '₈': '8', '₉': '9',
+  '⁰': '0', '¹': '1', '²': '2', '³': '3', '⁴': '4',
+  '⁵': '5', '⁶': '6', '⁷': '7', '⁸': '8', '⁹': '9',
+  '⁺': '+', '⁻': '-'
+};
+const to3DLabel = (text) =>
+  typeof text === 'string'
+    ? text.replace(/[₀-₉⁰-⁹⁺⁻]/g, (ch) => SUB_SUPER_MAP[ch] || ch)
+    : text;
+
 /* ─────────────────────────────────────────────────────────────────────────────
    1.  BEAKER  – borosilicate glass with animated liquid, bubbles, steam & ppt
 ───────────────────────────────────────────────────────────────────────────── */
@@ -812,7 +825,7 @@ export const ChemicalBottle3D = ({
           anchorY="middle"
           fontWeight={800}
         >
-          {label}
+          {to3DLabel(label)}
         </Text>
         <Text
           position={[0, -0.14, 0.004]}
@@ -844,7 +857,7 @@ export const ChemicalBottle3D = ({
           anchorY="middle"
           fontWeight={800}
         >
-          {label}
+          {to3DLabel(label)}
         </Text>
         <Text
           position={[0, -0.14, 0.004]}
@@ -893,7 +906,7 @@ export const WashBottle3D = ({ position = [0, 0, 0], onClick }) => (
       <meshStandardMaterial color="#0ea5e9" roughness={0.18} />
     </mesh>
     <Text position={[0, 0.52, 0.294]} fontSize={0.065} color="#0284c7" anchorX="center" anchorY="middle">
-      {'H₂O\nPure'}
+      {to3DLabel('H₂O\nPure')}
     </Text>
   </group>
 );
@@ -1564,7 +1577,7 @@ export const SolidReagentJar3D = ({
           <meshBasicMaterial color={stripeColor} />
         </mesh>
         <Text position={[0, 0.02, 0.004]} fontSize={0.075} color="#090d16" anchorX="center" anchorY="middle" fontWeight={800}>
-          {label}
+          {to3DLabel(label)}
         </Text>
         <Text position={[0, -0.09, 0.004]} fontSize={0.03} color="#334155" anchorX="center" anchorY="middle" maxWidth={0.36}>
           {full}
@@ -1584,7 +1597,7 @@ export const SolidReagentJar3D = ({
           <meshBasicMaterial color={stripeColor} />
         </mesh>
         <Text position={[0, 0.02, 0.004]} fontSize={0.075} color="#090d16" anchorX="center" anchorY="middle" fontWeight={800}>
-          {label}
+          {to3DLabel(label)}
         </Text>
         <Text position={[0, -0.09, 0.004]} fontSize={0.03} color="#334155" anchorX="center" anchorY="middle" maxWidth={0.36}>
           {full}
@@ -1825,7 +1838,7 @@ export const WatchGlassAndSpatula3D = ({
       </mesh>
     </group>
     <Text position={[0, 0.01, 0.36]} fontSize={0.045} color="#94a3b8" anchorX="center" anchorY="middle">
-      {label}
+      {to3DLabel(label)}
     </Text>
   </group>
 );

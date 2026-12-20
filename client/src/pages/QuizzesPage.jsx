@@ -16,7 +16,9 @@ import {
   Shield,
   Search,
   BookOpen,
-  Filter
+  Filter,
+  AlertCircle,
+  RefreshCw
 } from 'lucide-react';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
@@ -27,6 +29,7 @@ const QuizzesPage = () => {
   const [quizzes, setQuizzes] = useState([]);
   const [myAttempts, setMyAttempts] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState('');
   const [selectedDifficulty, setSelectedDifficulty] = useState('All');
   const [search, setSearch] = useState('');
 
@@ -38,32 +41,37 @@ const QuizzesPage = () => {
     { label: '🛡️ Beginner & Safety', value: 'Beginner', icon: Shield }
   ];
 
-  useEffect(() => {
-    const fetchQuizzesAndAttempts = async () => {
-      try {
-        setLoading(true);
-        const quizRes = await api.get('/quizzes');
-        if (quizRes.data.success) {
-          setQuizzes(quizRes.data.data);
-        }
-
-        // Only fetch student attempts if authenticated
-        if (user) {
-          try {
-            const attemptsRes = await api.get('/quizzes/attempts/my');
-            if (attemptsRes.data.success) {
-              setMyAttempts(attemptsRes.data.data);
-            }
-          } catch (attErr) {
-            console.warn('Attempts fetch warning:', attErr.message);
-          }
-        }
-      } catch (err) {
-        console.error('Failed to fetch quizzes:', err);
-      } finally {
-        setLoading(false);
+  const fetchQuizzesAndAttempts = async () => {
+    try {
+      setLoading(true);
+      setFetchError('');
+      const quizRes = await api.get('/quizzes');
+      if (quizRes.data.success) {
+        setQuizzes(quizRes.data.data);
+      } else {
+        setFetchError(quizRes.data?.message || 'Unable to load quizzes.');
       }
-    };
+
+      // Only fetch student attempts if authenticated
+      if (user) {
+        try {
+          const attemptsRes = await api.get('/quizzes/attempts/my');
+          if (attemptsRes.data.success) {
+            setMyAttempts(attemptsRes.data.data);
+          }
+        } catch (attErr) {
+          console.warn('Attempts fetch warning:', attErr.message);
+        }
+      }
+    } catch (err) {
+      console.error('Failed to fetch quizzes:', err);
+      setFetchError(err.response?.data?.message || err.message || 'Failed to load chemistry quizzes.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
     fetchQuizzesAndAttempts();
   }, [user]);
 
@@ -165,6 +173,21 @@ const QuizzesPage = () => {
   };
 
   if (loading) return <LoadingSpinner text="Fetching academic quizzes & assessments..." />;
+
+  if (fetchError) {
+    return (
+      <div className="container" style={{ padding: '3rem 1rem' }}>
+        <div className="chem-card" style={{ textAlign: 'center', padding: '2.5rem', borderColor: '#fecaca' }}>
+          <AlertCircle size={42} color="#ef4444" style={{ margin: '0 auto 0.75rem' }} />
+          <h3 style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--text-main)' }}>Failed to load quizzes</h3>
+          <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginTop: '0.35rem' }}>{fetchError}</p>
+          <button onClick={fetchQuizzesAndAttempts} className="btn btn-primary btn-sm" style={{ marginTop: '1rem' }}>
+            <RefreshCw size={14} /> Retry
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   const hardQuizzesCount = quizzes.filter(q => q.difficulty === 'Hard' || q.difficulty === 'Advanced').length;
 

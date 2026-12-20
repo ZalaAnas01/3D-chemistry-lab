@@ -10,19 +10,26 @@ import {
   Filter,
   Play,
   Layers,
-  Sparkles
+  Sparkles,
+  X,
+  AlertCircle,
+  RefreshCw
 } from 'lucide-react';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
 import LoadingSpinner from '../components/LoadingSpinner';
+import Toast from '../components/Toast';
 
 const ExperimentsPage = () => {
   const { user, isAuthenticated } = useAuth();
   const [experiments, setExperiments] = useState([]);
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState('');
   const [search, setSearch] = useState('');
+  const [appliedSearch, setAppliedSearch] = useState('');
   const [selectedCategory, setSelectedCategory] = useState('All');
   const [selectedDifficulty, setSelectedDifficulty] = useState('All');
+  const [toastMsg, setToastMsg] = useState({ type: 'info', text: '' });
 
   const categories = [
     'All',
@@ -35,22 +42,27 @@ const ExperimentsPage = () => {
     'Chemical Kinetics'
   ];
 
-  const fetchExperiments = async () => {
+  const fetchExperiments = async (searchOverride) => {
+    const querySearch = searchOverride !== undefined ? searchOverride : appliedSearch;
     try {
       setLoading(true);
+      setFetchError('');
       const res = await api.get('/experiments', {
         params: {
           category: selectedCategory,
           difficulty: selectedDifficulty,
-          search,
-          limit: 100
+          search: querySearch,
+          limit: 200
         }
       });
       if (res.data.success) {
         setExperiments(res.data.data);
+      } else {
+        setFetchError(res.data?.message || 'Unable to load experiments.');
       }
     } catch (err) {
       console.error('Error fetching experiments:', err);
+      setFetchError(err.response?.data?.message || err.message || 'Failed to load experiments library.');
     } finally {
       setLoading(false);
     }
@@ -58,30 +70,42 @@ const ExperimentsPage = () => {
 
   useEffect(() => {
     fetchExperiments();
-  }, [selectedCategory, selectedDifficulty]);
+  }, [selectedCategory, selectedDifficulty, appliedSearch]);
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
-    fetchExperiments();
+    const trimmed = search.trim();
+    if (trimmed === appliedSearch) {
+      fetchExperiments(trimmed);
+    } else {
+      setAppliedSearch(trimmed);
+    }
+  };
+
+  const handleClearSearch = () => {
+    setSearch('');
+    setAppliedSearch('');
   };
 
   const handleBookmarkToggle = async (e, expId) => {
     e.preventDefault();
     e.stopPropagation();
-    if (!isAuthenticated) return;
+    if (!isAuthenticated) {
+      setToastMsg({ type: 'info', text: 'Please sign in to bookmark experiments.' });
+      return;
+    }
     const currentUserId = user?._id || user?.id;
     try {
       const res = await api.post(`/experiments/${expId}/bookmark`);
       if (res.data.success) {
+        const nextBookmarked = Boolean(res.data.isBookmarked);
         setExperiments(prev =>
           prev.map(item => {
             if (item._id === expId) {
-              const hasBookmark = item.bookmarks?.includes(currentUserId);
+              const filtered = (item.bookmarks || []).filter(id => id !== currentUserId);
               return {
                 ...item,
-                bookmarks: hasBookmark
-                  ? item.bookmarks.filter(id => id !== currentUserId)
-                  : [...(item.bookmarks || []), currentUserId]
+                bookmarks: nextBookmarked ? [...filtered, currentUserId] : filtered
               };
             }
             return item;
@@ -90,6 +114,7 @@ const ExperimentsPage = () => {
       }
     } catch (err) {
       console.error('Bookmark error:', err);
+      setToastMsg({ type: 'error', text: err.response?.data?.message || 'Could not update bookmark.' });
     }
   };
 
@@ -108,6 +133,10 @@ const ExperimentsPage = () => {
             Explore standardized laboratory practicals with theoretical derivations, step-by-step procedures, safety guidelines, and 3D virtual simulations.
           </p>
         </div>
+
+        {toastMsg.text && (
+          <Toast type={toastMsg.type} message={toastMsg.text} onClose={() => setToastMsg({ type: 'info', text: '' })} />
+        )}
 
         {/* Search & Category Filter Controls */}
         <div
@@ -128,7 +157,7 @@ const ExperimentsPage = () => {
                   type="text"
                   placeholder="Search practicals by title, reagent, or objective..."
                   className="form-input"
-                  style={{ paddingLeft: '2.5rem' }}
+                  style={{ paddingLeft: '2.5rem', paddingRight: search ? '2.2rem' : undefined }}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                 />
@@ -137,6 +166,16 @@ const ExperimentsPage = () => {
                   color="var(--text-muted)"
                   style={{ position: 'absolute', left: '0.85rem', top: '50%', transform: 'translateY(-50%)' }}
                 />
+                {search && (
+                  <button
+                    type="button"
+                    onClick={handleClearSearch}
+                    aria-label="Clear search"
+                    style={{ position: 'absolute', right: '0.6rem', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex' }}
+                  >
+                    <X size={16} />
+                  </button>
+                )}
               </div>
               <button type="submit" className="btn btn-secondary">Search</button>
             </form>
@@ -184,6 +223,15 @@ const ExperimentsPage = () => {
         {/* Experiment Grid */}
         {loading ? (
           <LoadingSpinner text="Fetching laboratory experiments..." />
+        ) : fetchError ? (
+          <div className="chem-card" style={{ textAlign: 'center', padding: '2.5rem', borderColor: '#fecaca' }}>
+            <AlertCircle size={42} color="#ef4444" style={{ margin: '0 auto 0.75rem' }} />
+            <h3 style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--text-main)' }}>Failed to load experiments</h3>
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginTop: '0.35rem' }}>{fetchError}</p>
+            <button onClick={() => fetchExperiments()} className="btn btn-primary btn-sm" style={{ marginTop: '1rem' }}>
+              <RefreshCw size={14} /> Retry
+            </button>
+          </div>
         ) : experiments.length === 0 ? (
           <div className="chem-card" style={{ textAlign: 'center', padding: '3rem' }}>
             <FlaskConical size={48} color="var(--text-muted)" style={{ margin: '0 auto 1rem' }} />

@@ -23,30 +23,31 @@ import GoogleAuthButton from '../components/GoogleAuthButton';
 const HomePage = () => {
   const { isAuthenticated, getDashboardRoute } = useAuth();
   const [stats, setStats] = useState({
-    experiments: 10,
-    chemicals: 15,
-    equipment: 15,
-    quizzes: 2
+    experiments: 0,
+    chemicals: 0,
+    equipment: 0,
+    quizzes: 0
   });
   const [featuredExperiments, setFeaturedExperiments] = useState([]);
 
   useEffect(() => {
     const fetchData = async () => {
       try {
-        const [expRes, chemRes, eqRes] = await Promise.all([
+        const [expRes, chemRes, eqRes, quizRes] = await Promise.all([
           api.get('/experiments?limit=3'),
           api.get('/chemicals?limit=1'),
-          api.get('/equipment?limit=1')
+          api.get('/equipment?limit=1'),
+          api.get('/quizzes')
         ]);
         if (expRes.data.success) {
-          setFeaturedExperiments(expRes.data.data);
-          setStats(prev => ({
-            ...prev,
-            experiments: expRes.data.total || 10,
-            chemicals: chemRes.data.total || 15,
-            equipment: eqRes.data.total || 15
-          }));
+          setFeaturedExperiments(expRes.data.data || []);
         }
+        setStats({
+          experiments: expRes.data?.total ?? expRes.data?.count ?? 0,
+          chemicals: chemRes.data?.total ?? chemRes.data?.count ?? 0,
+          equipment: eqRes.data?.total ?? eqRes.data?.count ?? 0,
+          quizzes: quizRes.data?.count ?? quizRes.data?.data?.length ?? 0
+        });
       } catch (err) {
         console.error('Failed to fetch home page data', err);
       }

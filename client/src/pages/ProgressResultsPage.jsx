@@ -78,6 +78,7 @@ const ProgressResultsPage = () => {
       }
     } catch (err) {
       console.error('Failed to load student progress:', err);
+      setToastMsg({ type: 'error', text: err.response?.data?.message || err.message || 'Failed to load progress records.' });
     } finally {
       setLoading(false);
     }
@@ -115,29 +116,38 @@ const ProgressResultsPage = () => {
       experimentId: rep.experimentId?._id || rep.experimentId || '',
       title: rep.title,
       aim: rep.aim,
-      apparatus: rep.apparatus,
-      chemicals: rep.chemicals,
-      procedure: rep.procedure,
-      observations: rep.observations,
-      calculations: rep.calculations,
-      result: rep.result,
-      conclusion: rep.conclusion
+      apparatus: rep.apparatus || '',
+      chemicals: rep.chemicals || '',
+      procedure: rep.procedure || '',
+      observations: rep.observations || '',
+      calculations: rep.calculations || '',
+      result: rep.result || '',
+      conclusion: rep.conclusion || ''
     });
     setReportModalOpen(true);
   };
 
-  const handleSaveDraft = async (e) => {
-    e.preventDefault();
+  const handleSaveReport = async (status = 'draft') => {
     try {
-      const res = await api.post('/reports', reportForm);
+      const res = await api.post('/reports', { ...reportForm, status });
       if (res.data.success) {
-        setToastMsg({ type: 'success', text: 'Report saved as draft in your journal!' });
+        setToastMsg({
+          type: 'success',
+          text: status === 'submitted'
+            ? 'Report submitted to your instructor for review!'
+            : 'Report saved as draft in your journal!'
+        });
         setReportModalOpen(false);
         fetchData();
       }
     } catch (err) {
-      setToastMsg({ type: 'error', text: err.response?.data?.message || 'Failed to save report draft' });
+      setToastMsg({ type: 'error', text: err.response?.data?.message || 'Failed to save report' });
     }
+  };
+
+  const handleSaveDraft = async (e) => {
+    e.preventDefault();
+    await handleSaveReport('draft');
   };
 
   const handleSubmitForGrading = async (repId) => {
@@ -484,9 +494,16 @@ const ProgressResultsPage = () => {
             />
           </div>
 
-          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '0.5rem' }}>
+          <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '0.5rem', flexWrap: 'wrap' }}>
             <button type="button" onClick={() => setReportModalOpen(false)} className="btn btn-outline">Cancel</button>
-            <button type="submit" className="btn btn-primary">Save Journal Entry (Draft)</button>
+            <button type="submit" className="btn btn-secondary">Save Draft</button>
+            <button
+              type="button"
+              onClick={() => handleSaveReport('submitted')}
+              className="btn btn-primary"
+            >
+              <Send size={14} /> Save & Submit
+            </button>
           </div>
         </form>
       </Modal>

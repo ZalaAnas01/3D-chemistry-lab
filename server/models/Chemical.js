@@ -18,6 +18,11 @@ const chemicalSchema = new mongoose.Schema(
       trim: true,
       default: ''
     },
+    description: {
+      type: String,
+      trim: true,
+      default: ''
+    },
     casNumber: {
       type: String,
       trim: true,

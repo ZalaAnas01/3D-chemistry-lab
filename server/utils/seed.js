@@ -2247,14 +2247,24 @@ const ensureSeeded = async () => {
   if (globalThis.__chemSeedCompleted) return;
   if (!globalThis.__chemSeedPromise) {
     globalThis.__chemSeedPromise = (async () => {
-      const [userCount, expCount, chemCount] = await Promise.all([
+      const [userCount, expCount, chemCount, eqCount] = await Promise.all([
         User.estimatedDocumentCount(),
         Experiment.estimatedDocumentCount(),
-        Chemical.estimatedDocumentCount()
+        Chemical.estimatedDocumentCount(),
+        Equipment.estimatedDocumentCount()
       ]);
-      if (userCount === 0 && expCount === 0 && chemCount === 0) {
+      if (userCount === 0 && expCount === 0 && chemCount === 0 && eqCount === 0) {
         console.log('[Seed] Empty database detected. Seeding initial 3DChem dataset...');
-        await seedDatabase({ reset: false });
+        try {
+          await seedDatabase({ reset: false });
+        } catch (err) {
+          // Another serverless instance may have started seeding concurrently
+          if (err && err.code === 11000) {
+            console.log('[Seed] Concurrent seed detected; skipping duplicate inserts.');
+          } else {
+            throw err;
+          }
+        }
       }
       globalThis.__chemSeedCompleted = true;
     })().catch((err) => {

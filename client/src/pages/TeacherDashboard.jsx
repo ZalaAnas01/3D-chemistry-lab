@@ -81,8 +81,18 @@ const TeacherDashboard = () => {
       if (results[3].status === 'fulfilled' && results[3].value.data?.success) {
         setStudents(results[3].value.data.data);
       }
+
+      const failedCount = results.filter(r => r.status === 'rejected').length;
+      if (failedCount > 0) {
+        const firstErr = results.find(r => r.status === 'rejected')?.reason;
+        setToastMsg({
+          type: 'error',
+          text: firstErr?.response?.data?.message || `Some dashboard datasets failed to load (${failedCount}/4).`
+        });
+      }
     } catch (err) {
       console.error('Error fetching teacher data:', err);
+      setToastMsg({ type: 'error', text: err.response?.data?.message || 'Failed to load dashboard data.' });
     } finally {
       setLoading(false);
     }
@@ -143,10 +153,24 @@ const TeacherDashboard = () => {
       if (res.data.success) {
         setToastMsg({ type: 'success', text: `Live session created! Code: ${res.data.data.sessionCode}` });
         setNewSessionModal(false);
+        setNewSession({ title: '', instructions: '', experimentId: '' });
         fetchData();
       }
     } catch (err) {
       setToastMsg({ type: 'error', text: err.response?.data?.message || 'Failed to create session' });
+    }
+  };
+
+  const handleToggleSessionStatus = async (sessionCode, currentStatus) => {
+    const nextStatus = currentStatus === 'live' ? 'completed' : 'live';
+    try {
+      const res = await api.put(`/classroom/${sessionCode}/status`, { status: nextStatus });
+      if (res.data?.success) {
+        setToastMsg({ type: 'success', text: `Session ${sessionCode} marked as ${nextStatus}.` });
+        fetchData();
+      }
+    } catch (err) {
+      setToastMsg({ type: 'error', text: err.response?.data?.message || 'Failed to update session status.' });
     }
   };
 
@@ -303,7 +327,13 @@ const TeacherDashboard = () => {
               </tr>
             </thead>
             <tbody>
-              {reports.slice(0, 8).map((rep) => (
+              {reports.length === 0 ? (
+                <tr>
+                  <td colSpan="6" style={{ padding: '2rem 1rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                    No student practical reports submitted yet.
+                  </td>
+                </tr>
+              ) : reports.slice(0, 8).map((rep) => (
                 <tr key={rep._id} style={{ borderBottom: '1px solid var(--border-color)' }}>
                   <td style={{ padding: '0.75rem 1rem', fontWeight: 600, color: 'var(--text-main)' }}>
                     {rep.studentId?.name || 'Student'}
@@ -338,6 +368,45 @@ const TeacherDashboard = () => {
           </table>
         </div>
       </div>
+
+      {/* Live Classroom Sessions Section */}
+      {sessions.length > 0 && (
+        <div className="chem-card">
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1rem', flexWrap: 'wrap', gap: '0.75rem' }}>
+            <div>
+              <h2 style={{ fontSize: '1.25rem', fontWeight: 700, color: 'var(--text-main)' }}>
+                Classroom Practical Sessions
+              </h2>
+              <p style={{ fontSize: '0.825rem', color: 'var(--text-muted)' }}>
+                Join active classrooms or toggle session availability
+              </p>
+            </div>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: '0.85rem' }}>
+            {sessions.slice(0, 6).map((sess) => (
+              <div key={sess._id} style={{ padding: '1rem', borderRadius: 'var(--radius-lg)', border: '1px solid var(--border-color)', background: 'var(--bg-subtle)', display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.4rem' }}>
+                  <span className="badge badge-blue" style={{ fontFamily: 'var(--font-mono)' }}>{sess.sessionCode}</span>
+                  <span className={`badge ${sess.status === 'live' ? 'badge-green' : 'badge-amber'}`}>{sess.status}</span>
+                </div>
+                <div style={{ fontWeight: 700, fontSize: '0.95rem', color: 'var(--text-main)' }}>{sess.title}</div>
+                <div style={{ display: 'flex', gap: '0.5rem', marginTop: '0.25rem' }}>
+                  <Link to={`/classroom?code=${sess.sessionCode}`} className="btn btn-primary btn-sm" style={{ flex: 1 }}>
+                    Open Room
+                  </Link>
+                  <button
+                    type="button"
+                    onClick={() => handleToggleSessionStatus(sess.sessionCode, sess.status)}
+                    className="btn btn-outline btn-sm"
+                  >
+                    {sess.status === 'live' ? 'End' : 'Reopen'}
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {/* Grade Practical Report Modal */}
       <Modal

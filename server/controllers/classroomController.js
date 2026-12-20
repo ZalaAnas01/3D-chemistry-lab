@@ -49,6 +49,9 @@ exports.getSessionByCode = async (req, res, next) => {
 exports.createSession = async (req, res, next) => {
   try {
     const { title, description, experimentId, scheduledDate, instructions } = req.body;
+    if (!title || typeof title !== 'string' || !title.trim()) {
+      return res.status(400).json({ success: false, message: 'Session title is required.' });
+    }
     let code = generateSessionCode();
 
     // ensure uniqueness
@@ -134,13 +137,16 @@ exports.postMessage = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Session not found' });
     }
 
+    const allowedTypes = ['chat', 'question', 'answer'];
+    const safeType = allowedTypes.includes(type) ? type : 'chat';
+
     const message = await Message.create({
       sessionId: session._id,
       senderId: req.user.id,
       senderName: req.user.name,
       senderRole: req.user.role,
       message: cleanText,
-      type: type || 'chat'
+      type: safeType
     });
 
     res.status(201).json({ success: true, data: message });

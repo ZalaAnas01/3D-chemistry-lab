@@ -13,7 +13,10 @@ import {
   BookOpen,
   Atom,
   Youtube,
-  Tv
+  Tv,
+  X,
+  AlertCircle,
+  RefreshCw
 } from 'lucide-react';
 import api from '../services/api';
 import { useAuth } from '../context/AuthContext';
@@ -42,8 +45,10 @@ const LearningResourcesPage = () => {
   const [resources, setResources] = useState([]);
   const [totalYoutubeCount, setTotalYoutubeCount] = useState(0);
   const [loading, setLoading] = useState(true);
+  const [fetchError, setFetchError] = useState('');
   const [selectedType, setSelectedType] = useState('All');
   const [search, setSearch] = useState('');
+  const [appliedSearch, setAppliedSearch] = useState('');
 
   // Modals
   const [activeMediaModal, setActiveMediaModal] = useState(false);
@@ -71,24 +76,29 @@ const LearningResourcesPage = () => {
     { label: 'Lecture Notes', value: 'note', icon: FileText }
   ];
 
-  const fetchResources = async () => {
+  const fetchResources = async (searchOverride) => {
+    const querySearch = searchOverride !== undefined ? searchOverride : appliedSearch;
     try {
       setLoading(true);
+      setFetchError('');
       const res = await api.get('/resources', {
         params: {
           resourceType: selectedType,
-          search
+          search: querySearch
         }
       });
       if (res.data.success) {
         setResources(res.data.data);
-        if (selectedType === 'All' && !search.trim()) {
+        if (selectedType === 'All' && !querySearch.trim()) {
           const ytCount = res.data.data.filter(r => parseYouTube(r.fileUrl) || r.tags?.includes('youtube')).length;
           setTotalYoutubeCount(ytCount);
         }
+      } else {
+        setFetchError(res.data?.message || 'Unable to load learning resources.');
       }
     } catch (err) {
       console.error('Error fetching learning resources', err);
+      setFetchError(err.response?.data?.message || err.message || 'Failed to load learning resources.');
     } finally {
       setLoading(false);
     }
@@ -96,11 +106,21 @@ const LearningResourcesPage = () => {
 
   useEffect(() => {
     fetchResources();
-  }, [selectedType]);
+  }, [selectedType, appliedSearch]);
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
-    fetchResources();
+    const trimmed = search.trim();
+    if (trimmed === appliedSearch) {
+      fetchResources(trimmed);
+    } else {
+      setAppliedSearch(trimmed);
+    }
+  };
+
+  const handleClearSearch = () => {
+    setSearch('');
+    setAppliedSearch('');
   };
 
   const handleOpenMedia = (item) => {
@@ -242,6 +262,7 @@ const LearningResourcesPage = () => {
             onClick={() => {
               setSelectedType('youtube');
               setSearch('');
+              setAppliedSearch('');
             }}
             className="btn btn-primary"
             style={{
@@ -323,11 +344,21 @@ const LearningResourcesPage = () => {
                   type="text"
                   placeholder="Search resources by title, topic, or related experiment..."
                   className="form-input"
-                  style={{ paddingLeft: '2.5rem' }}
+                  style={{ paddingLeft: '2.5rem', paddingRight: search ? '2.2rem' : undefined }}
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                 />
                 <Search size={18} color="var(--text-muted)" style={{ position: 'absolute', left: '0.85rem', top: '50%', transform: 'translateY(-50%)' }} />
+                {search && (
+                  <button
+                    type="button"
+                    onClick={handleClearSearch}
+                    aria-label="Clear search"
+                    style={{ position: 'absolute', right: '0.6rem', top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', cursor: 'pointer', color: 'var(--text-muted)', display: 'flex' }}
+                  >
+                    <X size={16} />
+                  </button>
+                )}
               </div>
               <button type="submit" className="btn btn-secondary">Search</button>
             </form>
@@ -373,6 +404,15 @@ const LearningResourcesPage = () => {
         {/* Resources Grid */}
         {loading ? (
           <LoadingSpinner text="Fetching academic media library..." />
+        ) : fetchError ? (
+          <div className="chem-card" style={{ textAlign: 'center', padding: '2.5rem', borderColor: '#fecaca' }}>
+            <AlertCircle size={42} color="#ef4444" style={{ margin: '0 auto 0.75rem' }} />
+            <h3 style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--text-main)' }}>Failed to load resources</h3>
+            <p style={{ color: 'var(--text-muted)', fontSize: '0.9rem', marginTop: '0.35rem' }}>{fetchError}</p>
+            <button onClick={() => fetchResources()} className="btn btn-primary btn-sm" style={{ marginTop: '1rem' }}>
+              <RefreshCw size={14} /> Retry
+            </button>
+          </div>
         ) : resources.length === 0 ? (
           <div className="chem-card" style={{ textAlign: 'center', padding: '3rem' }}>
             <Video size={48} color="var(--text-muted)" style={{ margin: '0 auto 1rem' }} />

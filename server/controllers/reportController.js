@@ -68,6 +68,9 @@ exports.saveReportDraft = async (req, res, next) => {
       if (result !== undefined) report.result = result;
       if (conclusion !== undefined) report.conclusion = conclusion;
       if (status) {
+        if (!['draft', 'submitted'].includes(status)) {
+          return res.status(400).json({ success: false, message: 'Invalid status. Students may save as draft or submitted.' });
+        }
         report.status = status;
         if (status === 'submitted' && !report.submittedAt) {
           report.submittedAt = new Date();
@@ -123,6 +126,10 @@ exports.submitReport = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Report not found' });
     }
 
+    if (report.status === 'reviewed') {
+      return res.status(400).json({ success: false, message: 'Cannot re-submit an already graded practical report.' });
+    }
+
     report.status = 'submitted';
     report.submittedAt = new Date();
     await report.save();
@@ -170,8 +177,16 @@ exports.gradeReport = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Report not found' });
     }
 
-    report.marksObtained = marksObtained;
-    report.teacherFeedback = teacherFeedback;
+    const parsedMarks = Number(marksObtained);
+    if (!Number.isFinite(parsedMarks) || parsedMarks < 0 || parsedMarks > report.maxMarks) {
+      return res.status(400).json({
+        success: false,
+        message: `Marks must be a number between 0 and ${report.maxMarks}.`
+      });
+    }
+
+    report.marksObtained = parsedMarks;
+    report.teacherFeedback = typeof teacherFeedback === 'string' ? teacherFeedback.trim() : '';
     report.status = 'reviewed';
     report.reviewedBy = req.user.id;
     report.reviewedAt = new Date();

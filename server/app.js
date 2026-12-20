@@ -13,7 +13,7 @@ if (!process.env.VERCEL) {
 }
 
 const connectDB = require('./config/db');
-const upload = require('./middleware/upload');
+const { isProduction, sanitizeErrorMessage } = require('./config/env');
 const errorHandler = require('./middleware/error');
 
 // Route imports
@@ -64,39 +64,48 @@ const allowedOrigins = Array.from(
   ])
 );
 
-app.use(
-  cors((req, callback) => {
-    const origin = normalizeOrigin(req.headers.origin);
-    const reqHost = req.headers.host;
+const corsOptionsDelegate = (req, callback) => {
+  const origin = normalizeOrigin(req.headers.origin);
+  const reqHost = req.headers['x-forwarded-host'] || req.headers.host;
 
-    let isSameHost = false;
-    if (origin && reqHost) {
-      try {
-        isSameHost = new URL(origin).host === reqHost;
-      } catch (_) {
-        isSameHost = false;
-      }
+  let isSameHost = false;
+  if (origin && reqHost) {
+    try {
+      const originHost = new URL(origin).host;
+      isSameHost = reqHost.split(',').map((h) => h.trim()).includes(originHost);
+    } catch (_) {
+      isSameHost = false;
     }
+  }
 
-    const isAllowedVercelFallback =
-      !process.env.CLIENT_URL && origin && origin.endsWith('.vercel.app');
+  const isAllowedVercelFallback =
+    !process.env.CLIENT_URL && origin && origin.endsWith('.vercel.app');
 
-    if (
-      !origin ||
-      process.env.NODE_ENV === 'development' ||
-      allowedOrigins.includes('*') ||
-      allowedOrigins.includes(origin) ||
-      isSameHost ||
-      isAllowedVercelFallback
-    ) {
-      callback(null, { origin: true, credentials: true });
-    } else {
-      const err = new Error(`CORS policy: Origin ${origin} is not allowed`);
-      err.statusCode = 403;
-      callback(err);
-    }
-  })
-);
+  if (
+    !origin ||
+    process.env.NODE_ENV === 'development' ||
+    allowedOrigins.includes('*') ||
+    allowedOrigins.includes(origin) ||
+    isSameHost ||
+    isAllowedVercelFallback
+  ) {
+    callback(null, {
+      origin: true,
+      credentials: true,
+      methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+      allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
+      maxAge: 86400
+    });
+  } else {
+    const err = new Error(`CORS policy: Origin ${origin} is not allowed`);
+    err.statusCode = 403;
+    err.expose = true;
+    callback(err);
+  }
+};
+
+app.use(cors(corsOptionsDelegate));
+app.options('*', cors(corsOptionsDelegate));
 
 // Body parser
 app.use(express.json({ limit: '10mb' }));
@@ -107,10 +116,17 @@ if (process.env.NODE_ENV === 'development') {
   app.use(morgan('dev'));
 }
 
-// Serve static uploads
-app.use('/uploads', express.static(upload.uploadsDir));
+// Serve persistent uploaded files from MongoDB (with local disk fallback outside Vercel)
+app.get('/uploads/:filename', async (req, res, next) => {
+  try {
+    await connectDB({ autoSeed: false });
+    return uploadRoutes.serveUploadedFile(req, res, next);
+  } catch (err) {
+    return next(err);
+  }
+});
 
-// Rate limiting for auth
+// Rate limiting for auth endpoints
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, // 15 minutes
   max: 100, // limit each IP to 100 requests per windowMs
@@ -120,8 +136,20 @@ const authLimiter = rateLimit({
 });
 app.use('/api/auth/login', authLimiter);
 app.use('/api/auth/register', authLimiter);
+app.use('/api/auth/forgot-password', authLimiter);
 
-// Health check endpoint (always responds even before/without DB connection)
+// API root summary (does not block on DB)
+app.get('/api', (req, res) => {
+  res.status(200).json({
+    success: true,
+    status: 'online',
+    system: '3D Chemistry Virtual Laboratory API',
+    realtime: !process.env.VERCEL,
+    health: '/api/health'
+  });
+});
+
+// Health check endpoint (actively probes DB and reports accurate HTTP status)
 app.get('/api/health', async (req, res) => {
   const readyStates = {
     0: 'disconnected',
@@ -131,25 +159,33 @@ app.get('/api/health', async (req, res) => {
   };
 
   let dbError = null;
-  if (mongoose.connection.readyState !== 1 && (!process.env.VERCEL || connectDB.getMongoUri())) {
+  const dbConfigured = Boolean(connectDB.getMongoUri()) || !process.env.VERCEL;
+
+  if (mongoose.connection.readyState !== 1 && dbConfigured) {
     try {
       await connectDB({ autoSeed: false });
     } catch (err) {
-      dbError = err.message;
+      dbError = sanitizeErrorMessage(err.message);
     }
-  } else if (process.env.VERCEL && !connectDB.getMongoUri()) {
+  } else if (!dbConfigured) {
     dbError = 'MONGODB_URI is not configured in Vercel Environment Variables.';
   }
 
   const stateCode = mongoose.connection.readyState;
+  const connected = stateCode === 1;
+  const jwtConfigured = Boolean(process.env.JWT_SECRET && process.env.JWT_SECRET.trim()) || !isProduction();
 
-  res.status(200).json({
-    status: 'online',
+  res.status(connected ? 200 : 503).json({
+    status: connected ? 'online' : 'degraded',
     system: '3D Chemistry Virtual Laboratory API',
     environment: process.env.VERCEL ? 'vercel-serverless' : process.env.NODE_ENV || 'development',
+    realtime: !process.env.VERCEL,
+    auth: {
+      jwtConfigured
+    },
     database: {
-      configured: Boolean(connectDB.getMongoUri()) || !process.env.VERCEL,
-      connected: stateCode === 1,
+      configured: dbConfigured,
+      connected,
       state: readyStates[stateCode] || 'unknown',
       ...(dbError ? { error: dbError } : {})
     },
@@ -159,13 +195,16 @@ app.get('/api/health', async (req, res) => {
 
 // Ensure MongoDB is connected before handling API data routes (serverless safe)
 app.use('/api', async (req, res, next) => {
+  if (req.method === 'OPTIONS') {
+    return next();
+  }
   try {
     await connectDB();
     next();
   } catch (err) {
     res.status(err.statusCode || 503).json({
       success: false,
-      message: err.message || 'Database service unavailable. Check MONGODB_URI configuration.'
+      message: sanitizeErrorMessage(err.message) || 'Database service unavailable. Check MONGODB_URI configuration.'
     });
   }
 });
@@ -181,16 +220,6 @@ app.use('/api/classroom', classroomRoutes);
 app.use('/api/resources', resourceRoutes);
 app.use('/api/admin', adminRoutes);
 app.use('/api/upload', uploadRoutes);
-
-// API root summary
-app.get('/api', (req, res) => {
-  res.status(200).json({
-    success: true,
-    status: 'online',
-    system: '3D Chemistry Virtual Laboratory API',
-    health: '/api/health'
-  });
-});
 
 // Return JSON 404 for unknown API endpoints
 app.use('/api', (req, res) => {
@@ -223,6 +252,7 @@ if (!process.env.VERCEL && fs.existsSync(clientDistPath)) {
       status: 'online',
       system: '3D Chemistry Virtual Laboratory API',
       mode: process.env.VERCEL ? 'vercel-serverless' : process.env.NODE_ENV || 'development',
+      realtime: !process.env.VERCEL,
       health: '/api/health'
     });
   });

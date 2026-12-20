@@ -22,17 +22,22 @@ const ExperimentDetailsPage = () => {
   const navigate = useNavigate();
   const [experiment, setExperiment] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState('');
 
   useEffect(() => {
     const fetchExperiment = async () => {
       try {
         setLoading(true);
+        setErrorMsg('');
         const res = await api.get(`/experiments/${id}`);
         if (res.data.success) {
           setExperiment(res.data.data);
+        } else {
+          setErrorMsg(res.data?.message || 'Experiment not found.');
         }
       } catch (err) {
         console.error('Failed to load experiment details', err);
+        setErrorMsg(err.response?.data?.message || err.message || 'Unable to load experiment details.');
       } finally {
         setLoading(false);
       }
@@ -45,7 +50,10 @@ const ExperimentDetailsPage = () => {
   if (!experiment) {
     return (
       <div className="container" style={{ padding: '3rem 1rem', textAlign: 'center' }}>
-        <h2>Experiment Not Found</h2>
+        <h2>{errorMsg ? 'Could Not Load Experiment' : 'Experiment Not Found'}</h2>
+        {errorMsg && (
+          <p style={{ color: 'var(--text-muted)', marginTop: '0.5rem' }}>{errorMsg}</p>
+        )}
         <Link to="/experiments" className="btn btn-primary" style={{ marginTop: '1rem' }}>
           Back to Library
         </Link>

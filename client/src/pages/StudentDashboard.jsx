@@ -19,10 +19,12 @@ import {
 import { useAuth } from '../context/AuthContext';
 import api from '../services/api';
 import LoadingSpinner from '../components/LoadingSpinner';
+import Toast from '../components/Toast';
 
 const StudentDashboard = () => {
   const { user } = useAuth();
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState('');
   const [experiments, setExperiments] = useState([]);
   const [totalExperiments, setTotalExperiments] = useState(0);
   const [sessions, setSessions] = useState([]);
@@ -53,8 +55,13 @@ const StudentDashboard = () => {
         if (results[3].status === 'fulfilled' && results[3].value.data?.success) {
           setMyReports(results[3].value.data.data);
         }
+        const failed = results.filter(r => r.status === 'rejected');
+        if (failed.length > 0) {
+          setErrorMsg(failed[0].reason?.response?.data?.message || `Some dashboard data could not be loaded (${failed.length}/4).`);
+        }
       } catch (err) {
         console.error('Error fetching student dashboard data:', err);
+        setErrorMsg(err.response?.data?.message || 'Failed to load student dashboard data.');
       } finally {
         setLoading(false);
       }
@@ -122,6 +129,9 @@ const StudentDashboard = () => {
       </div>
 
       {/* KPI Stats Cards */}
+      {errorMsg && (
+        <Toast type="error" message={errorMsg} onClose={() => setErrorMsg('')} />
+      )}
       <div className="grid-auto-fit-cards">
         <div className="chem-card">
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', color: 'var(--text-muted)' }}>

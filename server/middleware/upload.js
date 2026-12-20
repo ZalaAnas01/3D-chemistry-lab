@@ -24,32 +24,50 @@ const resolveUploadsDir = () => {
 
 const uploadsDir = resolveUploadsDir();
 
-const storage = multer.diskStorage({
-  destination: function (req, file, cb) {
-    cb(null, uploadsDir);
-  },
-  filename: function (req, file, cb) {
-    const uniqueSuffix = Date.now() + '-' + Math.round(Math.random() * 1e9);
-    cb(null, `${file.fieldname}-${uniqueSuffix}${path.extname(file.originalname)}`);
-  }
-});
+const ALLOWED_EXTENSIONS = new Set([
+  '.jpg',
+  '.jpeg',
+  '.png',
+  '.gif',
+  '.webp',
+  '.pdf',
+  '.mp4',
+  '.webm'
+]);
+
+const ALLOWED_MIME_TYPES = new Set([
+  'image/jpeg',
+  'image/jpg',
+  'image/png',
+  'image/gif',
+  'image/webp',
+  'application/pdf',
+  'video/mp4',
+  'video/webm'
+]);
+
+// Use memory storage so files can be persisted in MongoDB (works reliably across Vercel serverless containers)
+const storage = multer.memoryStorage();
 
 const fileFilter = (req, file, cb) => {
-  const allowedExtensions = /jpeg|jpg|png|gif|pdf|webp|mp4|webm/;
-  const ext = allowedExtensions.test(path.extname(file.originalname).toLowerCase());
-  const mime = allowedExtensions.test(file.mimetype);
+  const ext = path.extname(file.originalname || '').toLowerCase();
+  const mime = (file.mimetype || '').toLowerCase();
 
-  if (ext || mime) {
+  if (ALLOWED_EXTENSIONS.has(ext) && ALLOWED_MIME_TYPES.has(mime)) {
     return cb(null, true);
-  } else {
-    cb(new Error('Only images, PDFs, and video/animation files are allowed!'));
   }
+
+  const err = new Error('Only JPG, PNG, GIF, WEBP images, PDFs, and MP4/WEBM videos are allowed.');
+  err.statusCode = 400;
+  err.expose = true;
+  return cb(err);
 };
 
+// Keep max upload size at 4 MB so requests fit safely inside Vercel's 4.5 MB serverless body limit
 const upload = multer({
-  storage: storage,
-  limits: { fileSize: 25 * 1024 * 1024 }, // 25MB limit
-  fileFilter: fileFilter
+  storage,
+  limits: { fileSize: 4 * 1024 * 1024 },
+  fileFilter
 });
 
 upload.uploadsDir = uploadsDir;

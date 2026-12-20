@@ -1235,6 +1235,11 @@ const VirtualLabPage = () => {
         if (eqRes.data.success) setEquipmentList(eqRes.data.data);
       } catch (err) {
         console.error('Failed to load lab data:', err);
+        setEquipmentToast({
+          title: 'Lab Data Unavailable',
+          subtitle: err.response?.data?.message || 'Unable to load experiments and equipment from the server.',
+          icon: '⚠️'
+        });
       }
     };
     fetchData();
@@ -2224,7 +2229,7 @@ const VirtualLabPage = () => {
       </aside>
 
       {/* ── MAIN 3D WORKBENCH VIEWPORT ──────────────────────────────────────── */}
-      <main style={{
+      <div style={{
         flex: 1,
         position: 'relative',
         overflow: 'hidden',
@@ -3288,7 +3293,7 @@ const VirtualLabPage = () => {
             </div>
           </div>
         )}
-      </main>
+      </div>
 
       {/* ── EQUIPMENT INSPECTOR MODAL ─────────────────────────────────────── */}
       <Modal isOpen={inspectorModalOpen} onClose={() => setInspectorModalOpen(false)} title="Equipment Inspector">

@@ -1,13 +1,58 @@
 const Experiment = require('../models/Experiment');
 const AuditLog = require('../models/AuditLog');
 const escapeRegex = require('../utils/escapeRegex');
+const { isSafeUrl, parsePagination } = require('../config/env');
+
+const EXPERIMENT_ALLOWED_FIELDS = [
+  'title',
+  'category',
+  'objective',
+  'theory',
+  'requiredApparatus',
+  'requiredChemicals',
+  'safetyPrecautions',
+  'steps',
+  'expectedObservations',
+  'resultAndConclusion',
+  'difficulty',
+  'durationMinutes',
+  'imageUrl',
+  'videoUrl',
+  'labSimulationType',
+  'initialLiquidColor',
+  'reactionLiquidColor',
+  'isPublished'
+];
+
+const pickExperimentPayload = (body = {}) => {
+  const payload = {};
+  for (const field of EXPERIMENT_ALLOWED_FIELDS) {
+    if (body[field] !== undefined) {
+      payload[field] = body[field];
+    }
+  }
+  if (payload.imageUrl !== undefined && !isSafeUrl(payload.imageUrl)) {
+    const err = new Error('Experiment image URL must be a valid http(s) URL or /uploads/ path.');
+    err.statusCode = 400;
+    err.expose = true;
+    throw err;
+  }
+  if (payload.videoUrl !== undefined && !isSafeUrl(payload.videoUrl)) {
+    const err = new Error('Experiment video URL must be a valid http(s) URL or /uploads/ path.');
+    err.statusCode = 400;
+    err.expose = true;
+    throw err;
+  }
+  return payload;
+};
 
 // @desc    Get all published experiments with filtering and search
 // @route   GET /api/experiments
 exports.getExperiments = async (req, res, next) => {
   try {
-    const { category, difficulty, search, page = 1, limit = 12 } = req.query;
-    let query = {};
+    const { category, difficulty, search } = req.query;
+    const { page, limit, skip } = parsePagination(req.query, { defaultLimit: 12, maxLimit: 200 });
+    const query = {};
 
     // Filter by category
     if (category && category !== 'All') {
@@ -29,20 +74,21 @@ exports.getExperiments = async (req, res, next) => {
       ];
     }
 
-    const skip = (Number(page) - 1) * Number(limit);
-    const total = await Experiment.countDocuments(query);
-    const experiments = await Experiment.find(query)
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(Number(limit))
-      .populate('createdBy', 'name email role');
+    const [total, experiments] = await Promise.all([
+      Experiment.countDocuments(query),
+      Experiment.find(query)
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+        .populate('createdBy', 'name email role')
+    ]);
 
     res.status(200).json({
       success: true,
       count: experiments.length,
       total,
-      totalPages: Math.ceil(total / Number(limit)),
-      currentPage: Number(page),
+      totalPages: Math.ceil(total / limit),
+      currentPage: page,
       data: experiments
     });
   } catch (err) {
@@ -69,7 +115,7 @@ exports.getExperimentById = async (req, res, next) => {
 exports.createExperiment = async (req, res, next) => {
   try {
     const experimentData = {
-      ...req.body,
+      ...pickExperimentPayload(req.body),
       createdBy: req.user.id
     };
 
@@ -103,10 +149,19 @@ exports.updateExperiment = async (req, res, next) => {
       return res.status(403).json({ success: false, message: 'Not authorized to modify this experiment' });
     }
 
-    experiment = await Experiment.findByIdAndUpdate(req.params.id, req.body, {
+    const updates = pickExperimentPayload(req.body);
+    experiment = await Experiment.findByIdAndUpdate(req.params.id, updates, {
       new: true,
       runValidators: true
     });
+
+    await AuditLog.create({
+      userId: req.user.id,
+      userEmail: req.user.email,
+      action: 'UPDATE_EXPERIMENT',
+      entityType: 'EXPERIMENT',
+      details: `Updated experiment: ${experiment.title}`
+    }).catch((err) => console.error('Audit log failed:', err.message));
 
     res.status(200).json({ success: true, data: experiment });
   } catch (err) {
@@ -152,7 +207,7 @@ exports.toggleBookmark = async (req, res, next) => {
       return res.status(404).json({ success: false, message: 'Experiment not found' });
     }
 
-    const isBookmarked = experiment.bookmarks.includes(req.user.id);
+    const isBookmarked = experiment.bookmarks.some(id => id.toString() === req.user.id);
     if (isBookmarked) {
       experiment.bookmarks = experiment.bookmarks.filter(id => id.toString() !== req.user.id);
     } else {

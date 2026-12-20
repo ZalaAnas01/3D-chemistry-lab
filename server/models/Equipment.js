@@ -53,7 +53,13 @@ const equipmentSchema = new mongoose.Schema(
     ],
     availableQuantity: {
       type: Number,
-      default: 25
+      default: 25,
+      min: [0, 'Available quantity cannot be negative']
+    },
+    status: {
+      type: String,
+      enum: ['Available', 'In Use', 'Maintenance', 'Out of Stock'],
+      default: 'Available'
     },
     imageUrl: {
       type: String,

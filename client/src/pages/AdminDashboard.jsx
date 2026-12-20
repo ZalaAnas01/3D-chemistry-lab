@@ -14,12 +14,15 @@ import {
   CheckCircle,
   AlertTriangle
 } from 'lucide-react';
+import { useAuth } from '../context/AuthContext';
 import api from '../services/api';
 import Modal from '../components/Modal';
 import Toast from '../components/Toast';
 import LoadingSpinner from '../components/LoadingSpinner';
 
 const AdminDashboard = () => {
+  const { user: currentUser } = useAuth();
+  const currentUserId = currentUser?._id || currentUser?.id;
   const [loading, setLoading] = useState(true);
   const [stats, setStats] = useState(null);
   const [users, setUsers] = useState([]);
@@ -56,7 +59,7 @@ const AdminDashboard = () => {
       if (logsRes.data.success) setAuditLogs(logsRes.data.data);
     } catch (err) {
       console.error('Admin data fetch error:', err);
-      setToastMsg({ type: 'error', text: 'Error loading admin datasets' });
+      setToastMsg({ type: 'error', text: err.response?.data?.message || 'Error loading admin datasets' });
     } finally {
       setLoading(false);
     }
@@ -83,6 +86,18 @@ const AdminDashboard = () => {
     }
   };
 
+  const handleRoleChange = async (userId, nextRole) => {
+    try {
+      const res = await api.put(`/admin/users/${userId}/role`, { role: nextRole });
+      if (res.data.success) {
+        setToastMsg({ type: 'success', text: `Updated role to ${nextRole}` });
+        fetchAdminData();
+      }
+    } catch (err) {
+      setToastMsg({ type: 'error', text: err.response?.data?.message || 'Role update failed' });
+    }
+  };
+
   const handleDeleteUser = async (userId, userName) => {
     if (!window.confirm(`Are you sure you want to delete user account "${userName}"?`)) return;
     try {
@@ -98,6 +113,10 @@ const AdminDashboard = () => {
 
   const handleCreateUser = async (e) => {
     e.preventDefault();
+    if (!newUser.password || newUser.password.length < 6) {
+      setToastMsg({ type: 'error', text: 'Initial password must be at least 6 characters.' });
+      return;
+    }
     try {
       const res = await api.post('/admin/users', newUser);
       if (res.data.success) {
@@ -196,7 +215,7 @@ const AdminDashboard = () => {
               {stats.totalExperiments + stats.totalChemicals + stats.totalEquipment}
             </div>
             <div style={{ fontSize: '0.75rem', color: 'var(--primary-600)', fontWeight: 600 }}>
-              {stats.totalExperiments} Practicals • {stats.totalChemicals} Chemicals
+              {stats.totalExperiments} Practicals • {stats.totalChemicals} Chemicals • {stats.totalEquipment} Apparatus
             </div>
           </div>
 
@@ -269,16 +288,33 @@ const AdminDashboard = () => {
               </tr>
             </thead>
             <tbody>
-              {users.map((u) => (
+              {users.length === 0 ? (
+                <tr>
+                  <td colSpan="6" style={{ padding: '2rem 1rem', textAlign: 'center', color: 'var(--text-muted)' }}>
+                    No users matched the current filter.
+                  </td>
+                </tr>
+              ) : users.map((u) => {
+                const isSelf = currentUserId && (u._id === currentUserId || u.id === currentUserId);
+                return (
                 <tr key={u._id} style={{ borderBottom: '1px solid var(--border-color)' }}>
                   <td style={{ padding: '0.75rem 1rem', fontWeight: 600, color: 'var(--text-main)' }}>
                     {u.name}
                     <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>{u.email}</div>
                   </td>
                   <td style={{ padding: '0.75rem 1rem' }}>
-                    <span className={`badge ${u.role === 'admin' ? 'badge-purple' : u.role === 'teacher' ? 'badge-green' : 'badge-blue'}`}>
-                      {u.role}
-                    </span>
+                    <select
+                      className="form-select"
+                      aria-label={`Role for ${u.name}`}
+                      value={u.role}
+                      disabled={isSelf}
+                      onChange={(e) => handleRoleChange(u._id, e.target.value)}
+                      style={{ width: 'auto', minWidth: '110px', padding: '0.3rem 0.5rem', fontSize: '0.8rem', fontWeight: 600 }}
+                    >
+                      <option value="student">student</option>
+                      <option value="teacher">teacher</option>
+                      <option value="admin">admin</option>
+                    </select>
                   </td>
                   <td style={{ padding: '0.75rem 1rem', color: 'var(--text-muted)' }}>
                     {u.department}
@@ -296,22 +332,25 @@ const AdminDashboard = () => {
                     <div style={{ display: 'inline-flex', gap: '0.4rem' }}>
                       <button
                         onClick={() => handleToggleStatus(u._id)}
+                        disabled={isSelf}
                         className={`btn btn-sm ${u.isActive ? 'btn-outline' : 'btn-secondary'}`}
-                        title={u.isActive ? 'Deactivate Account' : 'Activate Account'}
+                        title={isSelf ? 'Cannot deactivate own account' : (u.isActive ? 'Deactivate Account' : 'Activate Account')}
                       >
                         {u.isActive ? <UserX size={14} color="#f43f5e" /> : <UserCheck size={14} color="#10b981" />}
                       </button>
                       <button
                         onClick={() => handleDeleteUser(u._id, u.name)}
+                        disabled={isSelf}
                         className="btn btn-danger btn-sm"
-                        title="Delete User"
+                        title={isSelf ? 'Cannot delete own account' : 'Delete User'}
                       >
                         <Trash2 size={14} />
                       </button>
                     </div>
                   </td>
                 </tr>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>
@@ -350,7 +389,7 @@ const AdminDashboard = () => {
                 <span style={{ color: 'var(--text-main)', fontWeight: 500 }}>{log.details}</span>
               </div>
               <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)' }}>
-                {new Date(log.createdAt).toLocaleTimeString()} • IP: {log.ipAddress || '127.0.0.1'}
+                {new Date(log.createdAt).toLocaleTimeString()} • IP: {log.ipAddress || 'N/A'}
               </div>
             </div>
           ))}

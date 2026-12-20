@@ -33,7 +33,11 @@ export const AuthProvider = ({ children }) => {
           }
         } catch (err) {
           console.error('Session validation error:', err);
-          logout();
+          const status = err.response?.status;
+          // Only clear stored credentials on explicit auth rejection; keep session across transient 5xx/network hiccups
+          if (status === 401 || status === 403) {
+            logout();
+          }
         }
       }
       setLoading(false);

@@ -1,5 +1,7 @@
 const LearningResource = require('../models/LearningResource');
+const AuditLog = require('../models/AuditLog');
 const escapeRegex = require('../utils/escapeRegex');
+const { isSafeUrl } = require('../config/env');
 
 // Helper to extract YouTube ID
 const extractYouTubeId = (url) => {
@@ -61,6 +63,16 @@ exports.createResource = async (req, res, next) => {
   try {
     let { title, resourceType, category, description, fileUrl, thumbnailUrl, relatedExperiment, tags } = req.body;
 
+    if (!title || typeof title !== 'string' || !title.trim()) {
+      return res.status(400).json({ success: false, message: 'Resource title is required.' });
+    }
+    if (!fileUrl || typeof fileUrl !== 'string' || !fileUrl.trim() || !isSafeUrl(fileUrl)) {
+      return res.status(400).json({ success: false, message: 'A valid http(s) or /uploads/ media URL is required.' });
+    }
+    if (thumbnailUrl && !isSafeUrl(thumbnailUrl)) {
+      return res.status(400).json({ success: false, message: 'Thumbnail URL must be a valid http(s) or /uploads/ URL.' });
+    }
+
     // Auto-detect and format YouTube links
     const ytId = extractYouTubeId(fileUrl);
     if (ytId) {
@@ -97,7 +109,10 @@ exports.incrementViews = async (req, res, next) => {
       { $inc: { viewsCount: 1 } },
       { new: true }
     );
-    res.status(200).json({ success: true, viewsCount: resource ? resource.viewsCount : 0 });
+    if (!resource) {
+      return res.status(404).json({ success: false, message: 'Resource not found' });
+    }
+    res.status(200).json({ success: true, viewsCount: resource.viewsCount });
   } catch (err) {
     next(err);
   }
@@ -113,6 +128,15 @@ exports.deleteResource = async (req, res, next) => {
     }
 
     await resource.deleteOne();
+
+    await AuditLog.create({
+      userId: req.user.id,
+      userEmail: req.user.email,
+      action: 'DELETE_RESOURCE',
+      entityType: 'RESOURCE',
+      details: `Deleted learning resource: ${resource.title}`
+    }).catch((err) => console.error('Audit log failed:', err.message));
+
     res.status(200).json({ success: true, message: 'Resource removed successfully' });
   } catch (err) {
     next(err);

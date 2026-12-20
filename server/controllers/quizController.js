@@ -94,6 +94,8 @@ exports.submitQuizAttempt = async (req, res, next) => {
     const percentage = totalPoints > 0 ? Math.round((score / totalPoints) * 100) : 0;
     const passed = percentage >= (quiz.passingScorePercent || 60);
 
+    const safeTimeSpent = Math.max(0, Number.isFinite(Number(timeSpentSeconds)) ? Math.floor(Number(timeSpentSeconds)) : 0);
+
     const attempt = await QuizAttempt.create({
       userId: req.user.id,
       quizId: quiz._id,
@@ -102,7 +104,7 @@ exports.submitQuizAttempt = async (req, res, next) => {
       totalPoints,
       percentage,
       passed,
-      timeSpentSeconds: timeSpentSeconds || 0
+      timeSpentSeconds: safeTimeSpent
     });
 
     res.status(200).json({
@@ -155,8 +157,32 @@ exports.getAllStudentResults = async (req, res, next) => {
 // @route   POST /api/quizzes
 exports.createQuiz = async (req, res, next) => {
   try {
+    const {
+      title,
+      description,
+      experimentId,
+      category,
+      difficulty,
+      durationMinutes,
+      passingScorePercent,
+      questions,
+      isActive
+    } = req.body;
+
+    if (!Array.isArray(questions) || questions.length === 0) {
+      return res.status(400).json({ success: false, message: 'Quiz must include at least one question.' });
+    }
+
     const quiz = await Quiz.create({
-      ...req.body,
+      title,
+      description,
+      experimentId: experimentId || undefined,
+      category,
+      difficulty,
+      durationMinutes,
+      passingScorePercent,
+      questions,
+      isActive: isActive !== undefined ? Boolean(isActive) : true,
       createdBy: req.user.id
     });
 

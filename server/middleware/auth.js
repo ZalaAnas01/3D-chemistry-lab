@@ -1,5 +1,6 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
+const { getJwtSecret } = require('../config/env');
 
 // Protect routes
 exports.protect = async (req, res, next) => {
@@ -7,9 +8,9 @@ exports.protect = async (req, res, next) => {
 
   if (
     req.headers.authorization &&
-    req.headers.authorization.startsWith('Bearer')
+    req.headers.authorization.startsWith('Bearer ')
   ) {
-    token = req.headers.authorization.split(' ')[1];
+    token = req.headers.authorization.split(' ')[1]?.trim();
   }
 
   if (!token) {
@@ -19,8 +20,15 @@ exports.protect = async (req, res, next) => {
     });
   }
 
+  let secret;
   try {
-    const decoded = jwt.verify(token, process.env.JWT_SECRET || 'supersecretchemkey_development_change_in_production');
+    secret = getJwtSecret();
+  } catch (configErr) {
+    return next(configErr);
+  }
+
+  try {
+    const decoded = jwt.verify(token, secret);
     const user = await User.findById(decoded.id);
 
     if (!user) {

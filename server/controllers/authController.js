@@ -3,8 +3,10 @@ const crypto = require('crypto');
 const User = require('../models/User');
 const AuditLog = require('../models/AuditLog');
 
+const { getJwtSecret, isProduction, isSafeUrl } = require('../config/env');
+
 const generateToken = (id) => {
-  return jwt.sign({ id }, process.env.JWT_SECRET || 'supersecretchemkey_development_change_in_production', {
+  return jwt.sign({ id }, getJwtSecret(), {
     expiresIn: process.env.JWT_EXPIRES_IN || '7d'
   });
 };
@@ -46,14 +48,15 @@ exports.register = async (req, res, next) => {
       });
     }
 
-    const existingUser = await User.findOne({ email });
+    const cleanEmail = typeof email === 'string' ? email.trim().toLowerCase() : '';
+    const existingUser = await User.findOne({ email: cleanEmail });
     if (existingUser) {
       return res.status(400).json({ success: false, message: 'An account with this email already exists.' });
     }
 
     const user = await User.create({
-      name,
-      email,
+      name: typeof name === 'string' ? name.trim() : name,
+      email: cleanEmail,
       password,
       role: userRole,
       department: department || 'Chemistry & Chemical Sciences',
@@ -186,10 +189,10 @@ exports.googleAuth = async (req, res, next) => {
           message: 'Your account has been deactivated by an administrator. Contact support.'
         });
       }
-      if (user.role === 'admin') {
+      if (user.role === 'admin' || user.role === 'teacher') {
         return res.status(403).json({
           success: false,
-          message: 'Administrator accounts require standard email and password authentication.'
+          message: 'Faculty and Administrator accounts require standard email and password authentication.'
         });
       }
       if (googleId && !user.googleId) {
@@ -250,7 +253,13 @@ exports.updateProfile = async (req, res, next) => {
     if (name !== undefined && name.trim()) user.name = name.trim();
     if (department !== undefined) user.department = department;
     if (bio !== undefined) user.bio = bio;
-    if (avatar !== undefined) user.avatar = avatar;
+    if (avatar !== undefined) {
+      const cleanAvatar = typeof avatar === 'string' ? avatar.trim() : '';
+      if (!isSafeUrl(cleanAvatar)) {
+        return res.status(400).json({ success: false, message: 'Avatar must be a valid http(s) URL or /uploads/ path.' });
+      }
+      user.avatar = cleanAvatar;
+    }
     if (rollNo !== undefined && user.role === 'student') user.rollNo = rollNo;
     if (teacherId !== undefined && user.role === 'teacher') user.teacherId = teacherId;
 
@@ -317,11 +326,14 @@ exports.forgotPassword = async (req, res, next) => {
 
     await user.save({ validateBeforeSave: false });
 
-    // In production this sends an email. In academic/local setup, we return the resetToken so the user can easily proceed
+    // Never return raw password reset tokens in production responses to prevent account takeover.
+    const exposeToken = !isProduction() || process.env.ALLOW_DEMO_PASSWORD_RESET === 'true';
     res.status(200).json({
       success: true,
-      message: 'Password reset token generated. In a deployed environment this is emailed.',
-      resetToken: resetToken
+      message: exposeToken
+        ? 'Password reset token generated for local development.'
+        : 'Password reset request received. Please contact your lab administrator or configure email delivery to complete the reset.',
+      ...(exposeToken ? { resetToken } : {})
     });
   } catch (err) {
     next(err);

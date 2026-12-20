@@ -52,6 +52,7 @@ const QuizTakingPage = () => {
         }
       } catch (err) {
         console.error('Failed to load quiz:', err);
+        setSubmitError(err.response?.data?.message || err.message || 'Unable to load quiz assessment.');
       } finally {
         setLoading(false);
       }

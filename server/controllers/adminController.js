@@ -7,35 +7,38 @@ const QuizAttempt = require('../models/QuizAttempt');
 const PracticalReport = require('../models/PracticalReport');
 const AuditLog = require('../models/AuditLog');
 const escapeRegex = require('../utils/escapeRegex');
+const { parsePagination } = require('../config/env');
 
 // @desc    Get aggregate analytics & statistics
 // @route   GET /api/admin/stats
 exports.getStats = async (req, res, next) => {
   try {
-    const totalStudents = await User.countDocuments({ role: 'student' });
-    const totalTeachers = await User.countDocuments({ role: 'teacher' });
-    const totalExperiments = await Experiment.countDocuments();
-    const totalChemicals = await Chemical.countDocuments();
-    const totalEquipment = await Equipment.countDocuments();
-    const totalQuizzes = await Quiz.countDocuments();
-    const totalReports = await PracticalReport.countDocuments();
-    const totalAttempts = await QuizAttempt.countDocuments();
-
-    // Average quiz score
-    const avgScoreAgg = await QuizAttempt.aggregate([
-      { $group: { _id: null, avgScore: { $avg: '$percentage' } } }
+    const [
+      totalStudents,
+      totalTeachers,
+      totalExperiments,
+      totalChemicals,
+      totalEquipment,
+      totalQuizzes,
+      totalReports,
+      totalAttempts,
+      avgScoreAgg,
+      reportStats,
+      categoryStats
+    ] = await Promise.all([
+      User.countDocuments({ role: 'student' }),
+      User.countDocuments({ role: 'teacher' }),
+      Experiment.countDocuments(),
+      Chemical.countDocuments(),
+      Equipment.countDocuments(),
+      Quiz.countDocuments(),
+      PracticalReport.countDocuments(),
+      QuizAttempt.countDocuments(),
+      QuizAttempt.aggregate([{ $group: { _id: null, avgScore: { $avg: '$percentage' } } }]),
+      PracticalReport.aggregate([{ $group: { _id: '$status', count: { $sum: 1 } } }]),
+      Experiment.aggregate([{ $group: { _id: '$category', count: { $sum: 1 } } }])
     ]);
     const avgScore = avgScoreAgg.length > 0 ? Math.round(avgScoreAgg[0].avgScore) : 0;
-
-    // Reports status distribution
-    const reportStats = await PracticalReport.aggregate([
-      { $group: { _id: '$status', count: { $sum: 1 } } }
-    ]);
-
-    // Experiments by category
-    const categoryStats = await Experiment.aggregate([
-      { $group: { _id: '$category', count: { $sum: 1 } } }
-    ]);
 
     res.status(200).json({
       success: true,
@@ -62,7 +65,7 @@ exports.getStats = async (req, res, next) => {
 // @route   GET /api/admin/users
 exports.getUsers = async (req, res, next) => {
   try {
-    const { role, search, page = 1, limit = 20 } = req.query;
+    const { role, search } = req.query;
     let query = {};
 
     // Teachers are strictly restricted to querying student cohort
@@ -81,17 +84,21 @@ exports.getUsers = async (req, res, next) => {
       ];
     }
 
-    const skip = (Number(page) - 1) * Number(limit);
-    const total = await User.countDocuments(query);
-    const users = await User.find(query)
-      .sort({ createdAt: -1 })
-      .skip(skip)
-      .limit(Number(limit));
+    const { page, limit, skip } = parsePagination(req.query, { defaultLimit: 20, maxLimit: 200 });
+    const [total, users] = await Promise.all([
+      User.countDocuments(query),
+      User.find(query)
+        .sort({ createdAt: -1 })
+        .skip(skip)
+        .limit(limit)
+    ]);
 
     res.status(200).json({
       success: true,
       count: users.length,
       total,
+      totalPages: Math.ceil(total / limit),
+      currentPage: page,
       data: users
     });
   } catch (err) {
@@ -112,6 +119,10 @@ exports.createUser = async (req, res, next) => {
     if (!password || password.length < 6) {
       return res.status(400).json({ success: false, message: 'Password must be at least 6 characters.' });
     }
+    const targetRole = role || 'student';
+    if (!['student', 'teacher', 'admin'].includes(targetRole)) {
+      return res.status(400).json({ success: false, message: 'Invalid role. Must be student, teacher, or admin.' });
+    }
 
     const existingUser = await User.findOne({ email: cleanEmail });
     if (existingUser) {
@@ -121,11 +132,11 @@ exports.createUser = async (req, res, next) => {
     const user = await User.create({
       name: name.trim(),
       email: cleanEmail,
-      password: password || 'Default@123',
-      role: role || 'student',
+      password,
+      role: targetRole,
       department: department || 'Chemistry & Chemical Sciences',
-      rollNo,
-      teacherId
+      rollNo: targetRole === 'student' ? rollNo || '' : '',
+      teacherId: targetRole !== 'student' ? teacherId || '' : ''
     });
 
     await AuditLog.create({

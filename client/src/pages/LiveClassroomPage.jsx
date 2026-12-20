@@ -21,7 +21,7 @@ import Toast from '../components/Toast';
 import LoadingSpinner from '../components/LoadingSpinner';
 
 const LiveClassroomPage = () => {
-  const { user, isTeacher, isAdmin } = useAuth();
+  const { user, loading: authLoading, isTeacher, isAdmin } = useAuth();
   const canBroadcast = isTeacher || isAdmin;
   const uid = user?._id || user?.id;
   const [searchParams] = useSearchParams();
@@ -56,71 +56,95 @@ const LiveClassroomPage = () => {
       .then((res) => {
         if (res.data?.success) setAvailableSessions(res.data.data || []);
       })
-      .catch(() => {});
+      .catch((err) => {
+        setToastMsg({ type: 'error', text: err.response?.data?.message || 'Unable to load active classroom sessions.' });
+      });
   }, [user]);
 
-  // Initialize socket connection (with automatic REST fallback when serverless / Socket.IO unavailable)
+  // Initialize socket connection ONLY when backend advertises realtime Socket.IO support (avoids 404/polling errors on Vercel)
   useEffect(() => {
-    const configuredApi = import.meta.env.VITE_API_URL?.replace(/\/+$/, '').replace(/\/api$/, '');
-    const socketUrl =
-      configuredApi ||
-      (typeof window !== 'undefined'
-        ? window.location.port === '5173'
-          ? `http://${window.location.hostname}:5000`
-          : window.location.origin
-        : 'http://localhost:5000');
-    const socket = io(socketUrl, {
-      autoConnect: true,
-      reconnectionAttempts: 2,
-      timeout: 4000
-    });
-    socketRef.current = socket;
+    let active = true;
+    let socket = null;
 
-    socket.on('connect', () => {
-      setSocketConnected(true);
-    });
-
-    socket.on('disconnect', () => {
-      setSocketConnected(false);
-    });
-
-    socket.on('connect_error', () => {
-      setSocketConnected(false);
-    });
-
-    socket.on('new_message', (msg) => {
-      setMessages((prev) => {
-        if (msg?._id && prev.some((m) => m._id === msg._id)) return prev;
-        return [...prev, msg];
-      });
-    });
-
-    socket.on('new_announcement', (ann) => {
-      setAnnouncements((prev) => [ann, ...prev]);
-    });
-
-    socket.on('message_error', (err) => {
-      if (err?.message) {
-        setToastMsg({ type: 'error', text: err.message });
-      }
-    });
-
-    socket.on('user_joined', (data) => {
-      setMessages((prev) => [
-        ...prev,
-        {
-          _id: `sys_${Date.now()}`,
-          senderName: 'System Room',
-          senderRole: 'admin',
-          message: data.message,
-          type: 'system',
-          createdAt: new Date().toISOString()
+    const setupRealtime = async () => {
+      try {
+        const healthRes = await api.get('/health', {
+          validateStatus: (status) => status >= 200 && status < 600
+        });
+        const supportsRealtime = Boolean(healthRes.data?.realtime);
+        if (!active || !supportsRealtime) {
+          setSocketConnected(false);
+          return;
         }
-      ]);
-    });
+      } catch (_) {
+        if (active) setSocketConnected(false);
+        return;
+      }
+
+      const configuredApi = import.meta.env.VITE_API_URL?.trim().replace(/\/+$/, '').replace(/\/api$/, '');
+      const socketUrl =
+        configuredApi ||
+        (typeof window !== 'undefined' ? window.location.origin : '');
+
+      socket = io(socketUrl, {
+        autoConnect: true,
+        reconnectionAttempts: 2,
+        timeout: 4000
+      });
+      socketRef.current = socket;
+
+      socket.on('connect', () => {
+        setSocketConnected(true);
+      });
+
+      socket.on('disconnect', () => {
+        setSocketConnected(false);
+      });
+
+      socket.on('connect_error', () => {
+        setSocketConnected(false);
+      });
+
+      socket.on('new_message', (msg) => {
+        setMessages((prev) => {
+          if (msg?._id && prev.some((m) => m._id === msg._id)) return prev;
+          return [...prev, msg];
+        });
+      });
+
+      socket.on('new_announcement', (ann) => {
+        setAnnouncements((prev) => [ann, ...prev]);
+      });
+
+      socket.on('message_error', (err) => {
+        if (err?.message) {
+          setToastMsg({ type: 'error', text: err.message });
+        }
+      });
+
+      socket.on('user_joined', (data) => {
+        setMessages((prev) => [
+          ...prev,
+          {
+            _id: `sys_${Date.now()}`,
+            senderName: 'System Room',
+            senderRole: 'admin',
+            message: data.message,
+            type: 'system',
+            createdAt: new Date().toISOString()
+          }
+        ]);
+      });
+    };
+
+    setupRealtime();
 
     return () => {
-      socket.disconnect();
+      active = false;
+      if (socket) {
+        socket.disconnect();
+        socketRef.current = null;
+      }
     };
   }, []);
 
@@ -164,13 +188,17 @@ const LiveClassroomPage = () => {
     return () => clearInterval(interval);
   }, [activeSession?.sessionCode, socketConnected]);
 
-  // If code in query, auto load session
+  // If code in query, wait for auth check to settle before auto-joining session
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => {
-    if (codeParam) {
-      handleJoinSession(codeParam);
+    if (codeParam && !authLoading) {
+      if (user) {
+        handleJoinSession(codeParam);
+      } else {
+        setToastMsg({ type: 'info', text: 'Please sign in to join live laboratory classroom sessions.' });
+      }
     }
-  }, [codeParam]);
+  }, [codeParam, authLoading, user]);
 
   const handleJoinSession = async (codeToJoin) => {
     const code = (codeToJoin || sessionCodeInput).trim().toUpperCase();
@@ -304,9 +332,14 @@ const LiveClassroomPage = () => {
                 <Radio size={14} /> LIVE PRACTICAL LAB
               </span>
               {activeSession && (
-                <span className="badge badge-blue">
-                  Code: {activeSession.sessionCode}
-                </span>
+                <>
+                  <span className="badge badge-blue">
+                    Code: {activeSession.sessionCode}
+                  </span>
+                  <span className={`badge ${socketConnected ? 'badge-green' : 'badge-cyan'}`}>
+                    {socketConnected ? 'Real-Time Socket' : 'Cloud Sync Mode'}
+                  </span>
+                </>
               )}
             </div>
             <h1 style={{ fontSize: 'clamp(1.25rem, 2vw, 1.75rem)', fontWeight: 800, color: 'var(--text-main)', marginTop: '0.15rem' }}>
